@@ -10,7 +10,7 @@ android {
 
     defaultConfig {
         // Must match the :wear module applicationId so Wearable Data Layer syncs between phone and Pixel Watch 4.
-        applicationId = "com.smartwatch.calendarfilter"
+        applicationId = "com.onefishtwo.calendarfilter"
         minSdk = 26
         targetSdk = 37
         versionCode = 1
@@ -45,6 +45,7 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
     }
+    compileSdkMinor = 2
 }
 
 kotlin {

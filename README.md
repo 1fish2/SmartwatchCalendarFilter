@@ -22,7 +22,7 @@ Android and Wear OS do not expose a public API for third-party apps to modify Go
 
 ## Build & Install
 
-Both `:mobile` and `:wear` use the identical `applicationId` (`com.smartwatch.calendarfilter`) and must be signed with the same debug or release keystore so Play Services Wearable Data Layer allows communication between phone and watch.
+Both `:mobile` and `:wear` use the identical `applicationId` (`com.onefishtwo.calendarfilter`) and must be signed with the same debug or release keystore so Play Services Wearable Data Layer allows communication between phone and watch.
 
 ```bash
 # Build debug APKs and run unit tests
