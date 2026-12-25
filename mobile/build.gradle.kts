@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.smartwatch.calendarfilter.mobile"
+    namespace = "com.onefishtwo.calendarfilter.mobile"
     compileSdk = 37
 
     defaultConfig {

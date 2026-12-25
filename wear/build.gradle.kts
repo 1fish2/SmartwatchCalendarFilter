@@ -5,7 +5,7 @@ plugins {
 }
 
 android {
-    namespace = "com.smartwatch.calendarfilter.wear"
+    namespace = "com.onefishtwo.calendarfilter.wear"
     compileSdk = 37
 
     defaultConfig {

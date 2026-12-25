@@ -4,7 +4,7 @@ plugins {
 }
 
 android {
-    namespace = "com.smartwatch.calendarfilter.shared"
+    namespace = "com.onefishtwo.calendarfilter.shared"
     compileSdk = 37
 
     defaultConfig {
