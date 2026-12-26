@@ -13,7 +13,8 @@ android {
         applicationId = "com.onefishtwo.calendarfilter"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        // The versionCode must not collide with the wear companion app, so use LSD 0=mobile, 1=wear.
+        versionCode = 10
         versionName = "1.0.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
