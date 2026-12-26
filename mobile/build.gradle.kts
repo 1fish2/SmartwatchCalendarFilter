@@ -79,6 +79,12 @@ dependencies {
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.play.services.wearable)
 
+    constraints {
+        implementation(libs.androidx.fragment) {
+            because("Overrides transitive fragment:1.1.0 from play-services-wearable/basement and resolves InvalidFragmentVersionForActivityResult")
+        }
+    }
+
     testImplementation(libs.junit)
     testImplementation(libs.kotlinx.coroutines.test)
     androidTestImplementation(libs.androidx.test.core)

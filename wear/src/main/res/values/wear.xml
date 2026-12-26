@@ -1,4 +1,6 @@
 <resources>
+    <!-- Google Play services reads this resource name from the APK at runtime to connect the mobile
+     and wear apps. Ensure there's a ProGuard "keep" rule for it. -->
     <string-array name="android_wear_capabilities">
         <item>calendar_filter_wear_app</item>
     </string-array>

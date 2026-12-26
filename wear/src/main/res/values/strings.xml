@@ -1,5 +1,4 @@
 <resources>
     <string name="app_name">Calendar Filter</string>
     <string name="complication_label">Next Filtered Event</string>
-    <string name="complication_description">Shows your next event from selected phone calendars</string>
 </resources>
