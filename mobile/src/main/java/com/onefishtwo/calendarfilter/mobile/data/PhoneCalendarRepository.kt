@@ -1,9 +1,13 @@
 package com.onefishtwo.calendarfilter.mobile.data
 
 import android.Manifest
+import android.accounts.Account
+import android.content.ContentResolver
 import android.content.ContentUris
+import android.content.ContentValues
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Bundle
 import android.provider.CalendarContract
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -23,6 +27,83 @@ class PhoneCalendarRepository(private val context: Context) {
             Manifest.permission.READ_CALENDAR,
         ) == PackageManager.PERMISSION_GRANTED
 
+    fun hasWriteCalendarPermission(): Boolean =
+        ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.WRITE_CALENDAR,
+        ) == PackageManager.PERMISSION_GRANTED
+
+    /**
+     * Attempts to set [CalendarContract.Calendars.SYNC_EVENTS] = 1 for [calendar] via the standard
+     * Android CalendarProvider API, verifies the updated value, and nudges the account sync adapter
+     * to pull events immediately.
+     */
+    suspend fun enableCalendarSync(calendar: PhoneCalendar): Result<Unit> = withContext(Dispatchers.IO) {
+        if (!hasWriteCalendarPermission()) {
+            return@withContext Result.failure(SecurityException("WRITE_CALENDAR permission not granted"))
+        }
+
+        try {
+            val values = ContentValues().apply {
+                put(CalendarContract.Calendars.SYNC_EVENTS, 1)
+            }
+            val updateUri = ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, calendar.id)
+            val rowsUpdated = context.contentResolver.update(updateUri, values, null, null)
+            if (rowsUpdated <= 0) {
+                return@withContext Result.failure(
+                    IllegalStateException("CalendarProvider rejected update for ${calendar.displayName}"),
+                )
+            }
+
+            if (!isCalendarSyncEnabled(calendar.id)) {
+                return@withContext Result.failure(
+                    IllegalStateException("Android CalendarProvider kept sync_events=0 for ${calendar.displayName}"),
+                )
+            }
+
+            requestAccountCalendarSync(calendar)
+            Result.success(Unit)
+        } catch (e: SecurityException) {
+            Log.w(TAG, "WRITE_CALENDAR denied when enabling sync for calendar ${calendar.id}", e)
+            Result.failure(e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to enable sync_events for calendar ${calendar.id}", e)
+            Result.failure(e)
+        }
+    }
+
+    private fun isCalendarSyncEnabled(calendarId: Long): Boolean {
+        val uri = ContentUris.withAppendedId(CalendarContract.Calendars.CONTENT_URI, calendarId)
+        return context.contentResolver.query(
+            uri,
+            arrayOf(CalendarContract.Calendars.SYNC_EVENTS),
+            null,
+            null,
+            null,
+        )?.use { cursor ->
+            if (cursor.moveToFirst()) cursor.getInt(0) == 1 else false
+        } ?: false
+    }
+
+    private fun requestAccountCalendarSync(calendar: PhoneCalendar) {
+        if (calendar.accountName.isBlank() ||
+            calendar.accountType.isBlank() ||
+            calendar.accountType == CalendarContract.ACCOUNT_TYPE_LOCAL
+        ) {
+            return
+        }
+        runCatching {
+            val account = Account(calendar.accountName, calendar.accountType)
+            val extras = Bundle().apply {
+                putBoolean(ContentResolver.SYNC_EXTRAS_MANUAL, true)
+                putBoolean(ContentResolver.SYNC_EXTRAS_EXPEDITED, true)
+            }
+            ContentResolver.requestSync(account, CalendarContract.AUTHORITY, extras)
+        }.onFailure { error ->
+            Log.w(TAG, "Unable to request manual sync for ${calendar.accountName}", error)
+        }
+    }
+
     suspend fun getAllCalendars(): List<PhoneCalendar> = withContext(Dispatchers.IO) {
         if (!hasCalendarPermission()) return@withContext emptyList()
 
@@ -34,6 +115,7 @@ class PhoneCalendarRepository(private val context: Context) {
             CalendarContract.Calendars.CALENDAR_COLOR,
             CalendarContract.Calendars.IS_PRIMARY,
             CalendarContract.Calendars.VISIBLE,
+            CalendarContract.Calendars.SYNC_EVENTS,
         )
 
         val result = mutableListOf<PhoneCalendar>()
@@ -52,6 +134,7 @@ class PhoneCalendarRepository(private val context: Context) {
                 val colorIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.CALENDAR_COLOR)
                 val primaryIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.IS_PRIMARY)
                 val visibleIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.VISIBLE)
+                val syncEventsIdx = cursor.getColumnIndexOrThrow(CalendarContract.Calendars.SYNC_EVENTS)
 
                 while (cursor.moveToNext()) {
                     val displayName = cursor.getString(nameIdx)?.takeIf { it.isNotBlank() }
@@ -65,6 +148,7 @@ class PhoneCalendarRepository(private val context: Context) {
                         colorInt = cursor.getInt(colorIdx),
                         isPrimary = cursor.getInt(primaryIdx) == 1,
                         isVisibleOnPhone = cursor.getInt(visibleIdx) == 1,
+                        isSyncEnabledOnPhone = cursor.getInt(syncEventsIdx) == 1,
                     )
                 }
             }
@@ -76,13 +160,17 @@ class PhoneCalendarRepository(private val context: Context) {
         result
     }
 
-    suspend fun getEventInstances(
-        calendarIds: Set<Long>,
+    /**
+     * Queries all non-canceled expanded instances across all calendars within `[startMillis, endMillis]`.
+     * Filtering by selected calendar IDs is performed in Kotlin by [CalendarFilterEngine] so per-calendar
+     * upcoming event counts can also be shown in Settings and SQLite `IN`-clause quirks are avoided.
+     */
+    suspend fun getAllEventInstancesInWindow(
         startMillis: Long,
         endMillis: Long,
         calendarsById: Map<Long, PhoneCalendar>,
     ): List<SyncedCalendarEvent> = withContext(Dispatchers.IO) {
-        if (!hasCalendarPermission() || calendarIds.isEmpty()) return@withContext emptyList()
+        if (!hasCalendarPermission()) return@withContext emptyList()
 
         val uriBuilder = CalendarContract.Instances.CONTENT_URI.buildUpon()
         ContentUris.appendId(uriBuilder, startMillis)
@@ -98,19 +186,16 @@ class PhoneCalendarRepository(private val context: Context) {
             CalendarContract.Instances.END,
             CalendarContract.Instances.ALL_DAY,
             CalendarContract.Instances.DISPLAY_COLOR,
+            CalendarContract.Instances.STATUS,
         )
-
-        val placeholders = calendarIds.joinToString(separator = ",") { "?" }
-        val selection = "${CalendarContract.Instances.CALENDAR_ID} IN ($placeholders)"
-        val selectionArgs = calendarIds.map { it.toString() }.toTypedArray()
 
         val events = mutableListOf<SyncedCalendarEvent>()
         try {
             context.contentResolver.query(
                 uriBuilder.build(),
                 projection,
-                selection,
-                selectionArgs,
+                null,
+                null,
                 "${CalendarContract.Instances.BEGIN} ASC",
             )?.use { cursor ->
                 val eventIdIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.EVENT_ID)
@@ -122,8 +207,12 @@ class PhoneCalendarRepository(private val context: Context) {
                 val endIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.END)
                 val allDayIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.ALL_DAY)
                 val colorIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.DISPLAY_COLOR)
+                val statusIdx = cursor.getColumnIndexOrThrow(CalendarContract.Instances.STATUS)
 
                 while (cursor.moveToNext()) {
+                    if (cursor.getInt(statusIdx) == CalendarContract.Events.STATUS_CANCELED) {
+                        continue
+                    }
                     val calId = cursor.getLong(calIdIdx)
                     val calendarMeta = calendarsById[calId]
                     val displayColor = cursor.getInt(colorIdx)
@@ -146,7 +235,38 @@ class PhoneCalendarRepository(private val context: Context) {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to query calendar instances", e)
         }
-        events
+        return@withContext events
+    }
+
+    /**
+     * Counts non-deleted master rows in [CalendarContract.Events] per calendar ID so the UI can
+     * distinguish "Android CalendarProvider has 0 events stored for this calendar" from
+     * "events exist on the phone, just none inside the current sync window".
+     */
+    suspend fun getTotalStoredEventCountsByCalendar(): Map<Long, Int> = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermission()) return@withContext emptyMap()
+
+        val counts = mutableMapOf<Long, Int>()
+        try {
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(CalendarContract.Events.CALENDAR_ID),
+                "${CalendarContract.Events.DELETED} = 0",
+                null,
+                null,
+            )?.use { cursor ->
+                val calIdIdx = cursor.getColumnIndexOrThrow(CalendarContract.Events.CALENDAR_ID)
+                while (cursor.moveToNext()) {
+                    val calId = cursor.getLong(calIdIdx)
+                    counts[calId] = (counts[calId] ?: 0) + 1
+                }
+            }
+        } catch (e: SecurityException) {
+            Log.w(TAG, "READ_CALENDAR permission missing when counting raw events", e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to count raw calendar events", e)
+        }
+        counts
     }
 
     companion object {

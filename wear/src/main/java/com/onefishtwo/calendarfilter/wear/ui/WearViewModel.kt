@@ -6,6 +6,7 @@ import androidx.lifecycle.viewModelScope
 import com.onefishtwo.calendarfilter.shared.CalendarFilterConfig
 import com.onefishtwo.calendarfilter.shared.PhoneCalendar
 import com.onefishtwo.calendarfilter.shared.SyncedCalendarEvent
+import com.onefishtwo.calendarfilter.wear.data.WearDataListenerService
 import com.onefishtwo.calendarfilter.wear.data.WearLocalStore
 import com.onefishtwo.calendarfilter.wear.data.WearSyncClient
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -55,6 +56,7 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     fun refreshFromDataLayer() {
         viewModelScope.launch {
             syncClient.pullCachedDataItems()
+            WearDataListenerService.requestComplicationRefresh(getApplication())
             val connected = syncClient.isPhoneConnected()
             _uiState.update { it.copy(isPhoneConnected = connected) }
         }
@@ -109,15 +111,18 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
             )
             // Optimistically update local watch store and immediately filter cached events while phone re-syncs.
             localStore.saveLocalConfigOverride(updated)
+            val optimisticEvents = snapshot.events.filter { event ->
+                event.calendarId in updated.selectedCalendarIds &&
+                    (updated.includeAllDayEvents || !event.allDay)
+            }
+            localStore.saveEvents(optimisticEvents, updated.updatedAtEpochMillis)
             _uiState.update { state ->
                 state.copy(
                     config = updated,
-                    events = state.events.filter { event ->
-                        event.calendarId in updated.selectedCalendarIds &&
-                            (updated.includeAllDayEvents || !event.allDay)
-                    },
+                    events = optimisticEvents,
                 )
             }
+            WearDataListenerService.requestComplicationRefresh(getApplication())
             syncClient.pushConfigToPhone(updated)
         }
     }

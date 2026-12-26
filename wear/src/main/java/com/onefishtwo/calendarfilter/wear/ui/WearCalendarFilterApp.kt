@@ -56,6 +56,7 @@ import androidx.wear.compose.navigation3.rememberSwipeDismissableSceneStrategy
 import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
 import com.onefishtwo.calendarfilter.shared.CalendarFilterConfig
+import com.onefishtwo.calendarfilter.shared.CalendarFilterEngine
 import com.onefishtwo.calendarfilter.shared.PhoneCalendar
 import com.onefishtwo.calendarfilter.shared.SyncedCalendarEvent
 import kotlinx.serialization.Serializable
@@ -132,7 +133,7 @@ private fun WearAgendaScreen(
 
     val groupedEvents = remember(uiState.events, zoneId) {
         uiState.events.groupBy { event ->
-            Instant.ofEpochMilli(event.startEpochMillis).atZone(zoneId).toLocalDate()
+            CalendarFilterEngine.eventStartLocalDate(event, zoneId)
         }
     }
 
@@ -204,7 +205,7 @@ private fun WearAgendaScreen(
                     },
                     label = {
                         Text(
-                            text = if (uiState.isSyncRequested) "Syncing..." else "Sync Now",
+                            text = if (uiState.isSyncRequested) "Refreshing..." else "Refresh",
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
@@ -233,7 +234,7 @@ private fun WearAgendaScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            text = "Open Watch Calendar Filter on your Android phone and grant calendar permission to sync calendars here.",
+                            text = "Open Calendar: Watch Filter on your Android phone and grant calendar permission to view filtered calendars here.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -253,7 +254,7 @@ private fun WearAgendaScreen(
                             style = MaterialTheme.typography.titleSmall,
                         )
                         Text(
-                            text = "Tap Calendars below to choose which phone calendars sync to your watch.",
+                            text = "Tap Calendars below to choose which phone calendars appear in this watch app.",
                             style = MaterialTheme.typography.bodySmall,
                         )
                     }
@@ -374,7 +375,7 @@ private fun WearCalendarSettingsScreen(
                     overscrollEffect = rememberOverscrollEffect(),
                 ),
             ) {
-                Text(if (uiState.isSyncRequested) "Syncing..." else "Sync Now")
+                Text(if (uiState.isSyncRequested) "Refreshing..." else "Refresh")
             }
         },
     ) { contentPadding ->
@@ -394,7 +395,7 @@ private fun WearCalendarSettingsScreen(
                         ),
                     transformation = SurfaceTransformation(transformationSpec),
                 ) {
-                    Text("Sync Calendars")
+                    Text("Calendars to Show")
                 }
             }
 
@@ -463,16 +464,26 @@ private fun WearCalendarSettingsScreen(
                                     overflow = TextOverflow.Ellipsis,
                                 )
                             },
-                            secondaryLabel = if (calendar.isPrimary) {
-                                {
-                                    Text(
-                                        text = "Primary",
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                    )
+                            secondaryLabel = when {
+                                !calendar.isSyncEnabledOnPhone -> {
+                                    {
+                                        Text(
+                                            text = "Provider sync=0",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
-                            } else {
-                                null
+                                calendar.isPrimary -> {
+                                    {
+                                        Text(
+                                            text = "Primary",
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
+                                }
+                                else -> null
                             },
                         )
                     }
@@ -490,7 +501,7 @@ private fun WearCalendarSettingsScreen(
                         ),
                     transformation = SurfaceTransformation(transformationSpec),
                 ) {
-                    Text("Sync Options")
+                    Text("View Options")
                 }
             }
 
@@ -509,7 +520,7 @@ private fun WearCalendarSettingsScreen(
                             modifier = Modifier.size(ButtonDefaults.IconSize),
                         )
                     },
-                    label = { Text("Sync Window") },
+                    label = { Text("Event Window") },
                     secondaryLabel = { Text("Next ${uiState.config.syncWindowDays} days (tap to cycle)") },
                 )
             }
@@ -523,8 +534,8 @@ private fun WearCalendarSettingsScreen(
                         .transformedHeight(this, transformationSpec)
                         .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding),
                     transformation = SurfaceTransformation(transformationSpec),
-                    label = { Text("All-day events") },
-                    secondaryLabel = { Text("Birthdays & holidays") },
+                    label = { Text("Show all-day events") },
+                    secondaryLabel = { Text("Agenda only (not complication)") },
                 )
             }
         }
@@ -575,8 +586,7 @@ private fun WearEventDetailScreen(
 
                 item(key = "detail_time") {
                     val dateLabel = remember(event, zoneId) {
-                        Instant.ofEpochMilli(event.startEpochMillis)
-                            .atZone(zoneId)
+                        CalendarFilterEngine.eventStartLocalDate(event, zoneId)
                             .format(DateTimeFormatter.ofPattern("EEE, MMM d", Locale.getDefault()))
                     }
                     val timeLabel = remember(event, zoneId) {

@@ -14,6 +14,7 @@ data class PhoneCalendar(
     val colorInt: Int,
     val isPrimary: Boolean = false,
     val isVisibleOnPhone: Boolean = true,
+    val isSyncEnabledOnPhone: Boolean = true,
 )
 
 /**

@@ -29,16 +29,27 @@ data class MobileUiState(
     val calendars: List<PhoneCalendar> = emptyList(),
     val config: CalendarFilterConfig = CalendarFilterConfig(),
     val filteredEvents: List<SyncedCalendarEvent> = emptyList(),
+    val eventCountsByCalendarId: Map<Long, Int> = emptyMap(),
+    val totalStoredEventCountsByCalendarId: Map<Long, Int> = emptyMap(),
     val connectedWatches: List<ConnectedWatchNode> = emptyList(),
     val lastSyncEpochMillis: Long = 0L,
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
+    val alertMessage: String? = null,
+    val pendingWritePermissionCalendar: PhoneCalendar? = null,
 ) {
     val calendarsByAccount: Map<String, List<PhoneCalendar>>
         get() = calendars.groupBy { it.accountName }
 
     val selectedCount: Int
         get() = calendars.count { it.id in config.selectedCalendarIds }
+
+    val selectedUnsyncedCalendars: List<PhoneCalendar>
+        get() = calendars.filter { calendar ->
+            calendar.id in config.selectedCalendarIds &&
+                !calendar.isSyncEnabledOnPhone &&
+                (eventCountsByCalendarId[calendar.id] ?: 0) == 0
+        }
 }
 
 class MobileViewModel(application: Application) : AndroidViewModel(application) {
@@ -57,7 +68,11 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
     )
     val uiState: StateFlow<MobileUiState> = _uiState.asStateFlow()
 
+    // Separate jobs so syncNow() never cancels its own debounce caller coroutine.
+    private var debounceJob: Job? = null
     private var syncJob: Job? = null
+    private var followUpRefreshJob: Job? = null
+    private var lastObservedRemoteConfigTimestamp = 0L
     private var observerRegistered = false
 
     private val calendarObserver = object : ContentObserver(Handler(Looper.getMainLooper())) {
@@ -74,11 +89,23 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             ) { config, metadata ->
                 config to metadata
             }.collect { (config, metadata) ->
+                val isNewWatchUpdate =
+                    config.updatedBySource == CalendarFilterConfig.SOURCE_WATCH &&
+                        config.updatedAtEpochMillis > lastObservedRemoteConfigTimestamp
+                if (isNewWatchUpdate) {
+                    lastObservedRemoteConfigTimestamp = config.updatedAtEpochMillis
+                }
+
                 _uiState.update { state ->
                     state.copy(
                         config = config,
                         lastSyncEpochMillis = metadata.lastSyncEpochMillis,
                     )
+                }
+
+                // If the watch updated the selection while the phone app is open, refresh local Preview events.
+                if (isNewWatchUpdate && calendarRepository.hasCalendarPermission()) {
+                    triggerDebouncedSync()
                 }
             }
         }
@@ -94,6 +121,24 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun onWriteCalendarPermissionResult(granted: Boolean) {
+        val pendingCalendar = _uiState.value.pendingWritePermissionCalendar
+        _uiState.update { it.copy(pendingWritePermissionCalendar = null) }
+        if (pendingCalendar == null) return
+
+        if (!granted) {
+            revertCalendarOffWithAlert(
+                calendar = pendingCalendar,
+                reason = "Calendar write permission was denied, so Android CalendarProvider sync could not be enabled for \"${pendingCalendar.displayName}\". Turned it back off.",
+            )
+            return
+        }
+
+        viewModelScope.launch {
+            enableProviderSyncAndSelect(pendingCalendar)
+        }
+    }
+
     fun refreshPermissionAndSync() {
         val granted = calendarRepository.hasCalendarPermission()
         _uiState.update { it.copy(hasCalendarPermission = granted) }
@@ -106,19 +151,57 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun toggleCalendar(calendarId: Long, enabled: Boolean) {
-        updateConfig { current ->
-            val updatedIds = if (enabled) {
-                current.selectedCalendarIds + calendarId
-            } else {
-                current.selectedCalendarIds - calendarId
+        if (!enabled) {
+            updateConfig { current ->
+                current.copy(selectedCalendarIds = current.selectedCalendarIds - calendarId)
             }
-            current.copy(selectedCalendarIds = updatedIds)
+            return
+        }
+
+        val calendar = _uiState.value.calendars.find { it.id == calendarId }
+        if (calendar != null && !calendar.isSyncEnabledOnPhone) {
+            if (!calendarRepository.hasWriteCalendarPermission()) {
+                _uiState.update { it.copy(pendingWritePermissionCalendar = calendar) }
+                return
+            }
+            viewModelScope.launch {
+                enableProviderSyncAndSelect(calendar)
+            }
+            return
+        }
+
+        updateConfig { current ->
+            current.copy(selectedCalendarIds = current.selectedCalendarIds + calendarId)
         }
     }
 
     fun selectAllCalendars() {
-        val allIds = _uiState.value.calendars.map { it.id }.toSet()
-        updateConfig { current -> current.copy(selectedCalendarIds = allIds) }
+        viewModelScope.launch {
+            val calendars = _uiState.value.calendars
+            val enabledIds = mutableSetOf<Long>()
+            val failedNames = mutableListOf<String>()
+
+            for (calendar in calendars) {
+                if (calendar.isSyncEnabledOnPhone) {
+                    enabledIds += calendar.id
+                } else if (calendarRepository.hasWriteCalendarPermission() &&
+                    calendarRepository.enableCalendarSync(calendar).isSuccess
+                ) {
+                    enabledIds += calendar.id
+                } else {
+                    failedNames += calendar.displayName
+                }
+            }
+
+            updateConfig { current -> current.copy(selectedCalendarIds = enabledIds) }
+            if (failedNames.isNotEmpty()) {
+                _uiState.update {
+                    it.copy(
+                        alertMessage = "Skipped ${failedNames.joinToString()} because Android CalendarProvider sync_events=0 could not be enabled. Toggle an individual calendar to grant write permission.",
+                    )
+                }
+            }
+        }
     }
 
     fun clearAllCalendars() {
@@ -134,11 +217,90 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun syncNow(showConfirmation: Boolean = true) {
+        debounceJob?.cancel()
+        launchSync(showConfirmation = showConfirmation)
+    }
+
+    fun clearStatusMessage() {
+        _uiState.update { it.copy(statusMessage = null) }
+    }
+
+    fun dismissAlertMessage() {
+        _uiState.update { it.copy(alertMessage = null) }
+    }
+
+    private suspend fun enableProviderSyncAndSelect(calendar: PhoneCalendar) {
+        val result = calendarRepository.enableCalendarSync(calendar)
+        if (result.isSuccess) {
+            updateConfig { current ->
+                current.copy(selectedCalendarIds = current.selectedCalendarIds + calendar.id)
+            }
+            _uiState.update {
+                it.copy(
+                    statusMessage = "Enabled Android Calendar sync for \"${calendar.displayName}\"",
+                )
+            }
+            // Schedule a short follow-up refresh in case the sync adapter takes ~1-2s to populate Instances.
+            followUpRefreshJob?.cancel()
+            followUpRefreshJob = viewModelScope.launch {
+                delay(2_000)
+                launchSync(showConfirmation = false)
+            }
+        } else {
+            val detail = result.exceptionOrNull()?.localizedMessage?.let { " ($it)" }.orEmpty()
+            revertCalendarOffWithAlert(
+                calendar = calendar,
+                reason = "Could not enable Android CalendarProvider sync for \"${calendar.displayName}\"$detail. Turned it back off.",
+            )
+        }
+    }
+
+    private fun revertCalendarOffWithAlert(calendar: PhoneCalendar, reason: String) {
+        viewModelScope.launch {
+            val updated = preferences.updateConfig(markDefaultsInitialized = true) { current ->
+                current.copy(
+                    selectedCalendarIds = current.selectedCalendarIds - calendar.id,
+                    updatedAtEpochMillis = System.currentTimeMillis(),
+                    updatedBySource = CalendarFilterConfig.SOURCE_PHONE,
+                )
+            }
+            _uiState.update {
+                it.copy(
+                    config = updated,
+                    alertMessage = reason,
+                )
+            }
+            triggerDebouncedSync()
+        }
+    }
+
+    private fun updateConfig(transform: (CalendarFilterConfig) -> CalendarFilterConfig) {
+        viewModelScope.launch {
+            val updated = preferences.updateConfig(markDefaultsInitialized = true) { current ->
+                transform(current).copy(
+                    updatedAtEpochMillis = System.currentTimeMillis(),
+                    updatedBySource = CalendarFilterConfig.SOURCE_PHONE,
+                )
+            }
+            _uiState.update { it.copy(config = updated) }
+            triggerDebouncedSync()
+        }
+    }
+
+    private fun triggerDebouncedSync() {
+        debounceJob?.cancel()
+        debounceJob = viewModelScope.launch {
+            delay(200)
+            launchSync(showConfirmation = false)
+        }
+    }
+
+    private fun launchSync(showConfirmation: Boolean) {
         syncJob?.cancel()
         syncJob = viewModelScope.launch {
             _uiState.update { it.copy(isSyncing = true, statusMessage = null) }
-            val watches = publisher.getConnectedWatchNodes()
             val result = coordinator.syncNow()
+            val watches = publisher.getConnectedWatchNodes()
 
             val message = when {
                 !result.publishedToWearLayer && result.errorMessage != null ->
@@ -146,7 +308,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
                 showConfirmation && watches.isEmpty() ->
                     "Queued ${result.filteredEvents.size} events for next watch connection"
                 showConfirmation ->
-                    "Synced ${result.filteredEvents.size} events to ${watches.first().displayName}"
+                    "Updated ${result.filteredEvents.size} events on ${watches.first().displayName}"
                 else -> null
             }
 
@@ -156,37 +318,14 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
                     calendars = result.calendars,
                     config = result.config,
                     filteredEvents = result.filteredEvents,
+                    eventCountsByCalendarId = result.eventCountsByCalendarId,
+                    totalStoredEventCountsByCalendarId = result.totalStoredEventCountsByCalendarId,
                     connectedWatches = watches,
                     lastSyncEpochMillis = if (result.syncedAtMillis > 0L) result.syncedAtMillis else state.lastSyncEpochMillis,
                     isSyncing = false,
                     statusMessage = message,
                 )
             }
-        }
-    }
-
-    fun clearStatusMessage() {
-        _uiState.update { it.copy(statusMessage = null) }
-    }
-
-    private fun updateConfig(transform: (CalendarFilterConfig) -> CalendarFilterConfig) {
-        viewModelScope.launch {
-            val current = preferences.getConfig()
-            val updated = transform(current).copy(
-                updatedAtEpochMillis = System.currentTimeMillis(),
-                updatedBySource = CalendarFilterConfig.SOURCE_PHONE,
-            )
-            preferences.saveConfig(updated, markDefaultsInitialized = true)
-            _uiState.update { it.copy(config = updated) }
-            triggerDebouncedSync()
-        }
-    }
-
-    private fun triggerDebouncedSync() {
-        syncJob?.cancel()
-        syncJob = viewModelScope.launch {
-            delay(250)
-            syncNow(showConfirmation = false)
         }
     }
 
@@ -200,8 +339,15 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
     private fun registerCalendarObserverIfNeeded() {
         if (observerRegistered || !calendarRepository.hasCalendarPermission()) return
         runCatching {
-            getApplication<Application>().contentResolver.registerContentObserver(
+            val resolver = getApplication<Application>().contentResolver
+            resolver.registerContentObserver(
                 CalendarContract.Events.CONTENT_URI,
+                true,
+                calendarObserver,
+            )
+            // Also observe Calendars so metadata changes like sync_events=0/1 refresh immediately.
+            resolver.registerContentObserver(
+                CalendarContract.Calendars.CONTENT_URI,
                 true,
                 calendarObserver,
             )

@@ -5,6 +5,10 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+import java.time.ZonedDateTime
 
 class CalendarFilterEngineTest {
 
@@ -76,6 +80,83 @@ class CalendarFilterEngineTest {
         val result = CalendarFilterEngine.filterAndPrepareForWatch(events, config, baseNow)
 
         assertEquals(listOf(2L, 3L), result.map { it.eventId })
+    }
+
+    @Test
+    fun allDayUtcEventStaysOnCorrectLocalDateInNegativeTimezone() {
+        val pacific = ZoneId.of("America/Los_Angeles")
+        // Dec 25, 2026 at 6:00 PM PST (already Dec 26 02:00 UTC)
+        val nowEveningPst = ZonedDateTime.of(2026, 12, 25, 18, 0, 0, 0, pacific).toInstant().toEpochMilli()
+        val dec25UtcStart = LocalDate.of(2026, 12, 25).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dec26UtcEnd = LocalDate.of(2026, 12, 26).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+
+        val christmasAllDay = SyncedCalendarEvent(
+            eventId = 99L,
+            calendarId = 20L,
+            calendarDisplayName = "Holidays",
+            calendarColorInt = 0xFF0F9D58.toInt(),
+            title = "Christmas Day",
+            startEpochMillis = dec25UtcStart,
+            endEpochMillis = dec26UtcEnd,
+            allDay = true,
+        )
+
+        val filtered = CalendarFilterEngine.filterAndPrepareForWatch(
+            rawEvents = listOf(christmasAllDay),
+            config = CalendarFilterConfig(selectedCalendarIds = setOf(20L), syncWindowDays = 14),
+            nowEpochMillis = nowEveningPst,
+            zoneId = pacific,
+        )
+
+        assertEquals(1, filtered.size)
+        assertEquals(LocalDate.of(2026, 12, 25), CalendarFilterEngine.eventStartLocalDate(filtered.first(), pacific))
+    }
+
+    @Test
+    fun nextRelevantEventExcludesAllDayEvents() {
+        val pacific = ZoneId.of("America/Los_Angeles")
+        val nowMorningPst = ZonedDateTime.of(2026, 12, 25, 9, 0, 0, 0, pacific).toInstant().toEpochMilli()
+        val dec25UtcStart = LocalDate.of(2026, 12, 25).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dec26UtcEnd = LocalDate.of(2026, 12, 26).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli()
+        val dinnerStart = ZonedDateTime.of(2026, 12, 25, 17, 0, 0, 0, pacific).toInstant().toEpochMilli()
+        val dinnerEnd = ZonedDateTime.of(2026, 12, 25, 19, 0, 0, 0, pacific).toInstant().toEpochMilli()
+
+        val allDayCal1 = SyncedCalendarEvent(
+            eventId = 1L,
+            calendarId = 1L,
+            calendarDisplayName = "Holidays",
+            calendarColorInt = 0xFF0F9D58.toInt(),
+            title = "Holiday",
+            startEpochMillis = dec25UtcStart,
+            endEpochMillis = dec26UtcEnd,
+            allDay = true,
+        )
+        val timedCal2 = SyncedCalendarEvent(
+            eventId = 2L,
+            calendarId = 2L,
+            calendarDisplayName = "Family",
+            calendarColorInt = 0xFF1A73E8.toInt(),
+            title = "Family Dinner",
+            startEpochMillis = dinnerStart,
+            endEpochMillis = dinnerEnd,
+            allDay = false,
+        )
+
+        assertNull(
+            CalendarFilterEngine.nextRelevantEvent(
+                events = listOf(allDayCal1),
+                nowEpochMillis = nowMorningPst,
+                zoneId = pacific,
+            ),
+        )
+
+        val picked = CalendarFilterEngine.nextRelevantEvent(
+            events = listOf(allDayCal1, timedCal2),
+            nowEpochMillis = nowMorningPst,
+            zoneId = pacific,
+        )
+
+        assertEquals(2L, picked?.eventId)
     }
 
     @Test

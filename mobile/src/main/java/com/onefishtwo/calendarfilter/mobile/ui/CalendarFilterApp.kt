@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Watch
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -45,6 +46,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -84,6 +86,7 @@ fun CalendarFilterApp(
     onToggleIncludeAllDay: (Boolean) -> Unit,
     onSyncNow: () -> Unit,
     onClearStatusMessage: () -> Unit,
+    onDismissAlert: () -> Unit,
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
     val snackbarHostState = remember { SnackbarHostState() }
@@ -92,6 +95,19 @@ fun CalendarFilterApp(
         val message = uiState.statusMessage ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         onClearStatusMessage()
+    }
+
+    if (uiState.alertMessage != null) {
+        AlertDialog(
+            onDismissRequest = onDismissAlert,
+            title = { Text("Calendar Could Not Be Enabled") },
+            text = { Text(uiState.alertMessage) },
+            confirmButton = {
+                TextButton(onClick = onDismissAlert) {
+                    Text("OK")
+                }
+            },
+        )
     }
 
     Scaffold(
@@ -105,7 +121,7 @@ fun CalendarFilterApp(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "Pixel Watch 4 Sync",
+                            text = "Filters the Wear companion app & complication",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -123,7 +139,7 @@ fun CalendarFilterApp(
                         IconButton(onClick = onSyncNow) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = "Sync now to Pixel Watch",
+                                contentDescription = "Refresh watch agenda",
                             )
                         }
                     }
@@ -179,6 +195,7 @@ fun CalendarFilterApp(
                 events = uiState.filteredEvents,
                 syncWindowDays = uiState.config.syncWindowDays,
                 selectedCalendarCount = uiState.selectedCount,
+                unsyncedSelectedCalendars = uiState.selectedUnsyncedCalendars,
                 innerPadding = innerPadding,
                 contentPadding = listPadding,
             )
@@ -223,7 +240,7 @@ private fun PermissionRequiredContent(
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
                     Text(
-                        text = "Watch Calendar Filter reads your phone's calendars locally so you can choose exactly which calendars sync to your Pixel Watch 4.",
+                        text = "Calendar: Watch Filter reads your phone's calendars locally so you can choose which calendars appear in its Wear companion app and watch complication.",
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onPrimaryContainer,
                     )
@@ -316,6 +333,9 @@ private fun CalendarSettingsTab(
                                 val isSelected = calendar.id in uiState.config.selectedCalendarIds
                                 CalendarToggleRow(
                                     calendar = calendar,
+                                    upcomingEventCount = uiState.eventCountsByCalendarId[calendar.id] ?: 0,
+                                    totalStoredEventCount = uiState.totalStoredEventCountsByCalendarId[calendar.id] ?: 0,
+                                    syncWindowDays = uiState.config.syncWindowDays,
                                     checked = isSelected,
                                     onCheckedChange = { checked ->
                                         onToggleCalendar(calendar.id, checked)
@@ -359,7 +379,7 @@ private fun WatchStatusCard(
     }
 
     val lastSyncLabel = if (lastSyncEpochMillis > 0L) {
-        "Last synced ${
+        "Updated ${
             DateUtils.getRelativeTimeSpanString(
                 lastSyncEpochMillis,
                 System.currentTimeMillis(),
@@ -367,7 +387,7 @@ private fun WatchStatusCard(
             )
         }"
     } else {
-        "Not synced yet"
+        "Not updated yet"
     }
 
     Card(
@@ -406,7 +426,7 @@ private fun WatchStatusCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "$selectedCount of $totalCalendars calendars selected • $syncedEventCount events • $lastSyncLabel",
+                        text = "$selectedCount of $totalCalendars calendars shown • $syncedEventCount events • $lastSyncLabel",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -414,7 +434,7 @@ private fun WatchStatusCard(
             }
             if (primaryWatch == null) {
                 Text(
-                    text = "Changes are queued via Wearable Data Layer and sync automatically when your Pixel Watch 4 reconnects.",
+                    text = "Filter changes apply to the Wear companion app & complication when your watch reconnects.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -424,7 +444,7 @@ private fun WatchStatusCard(
                 enabled = !isSyncing,
                 modifier = Modifier.align(Alignment.End),
             ) {
-                Text(if (isSyncing) "Syncing..." else "Sync Now")
+                Text(if (isSyncing) "Refreshing..." else "Refresh Watch")
             }
         }
     }
@@ -447,7 +467,7 @@ private fun SyncOptionsCard(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             Text(
-                text = "Sync Window",
+                text = "Event Window",
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -470,11 +490,11 @@ private fun SyncOptionsCard(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Include all-day events",
+                        text = "Show all-day events",
                         style = MaterialTheme.typography.bodyLarge,
                     )
                     Text(
-                        text = "Sync birthdays, holidays, and full-day blocks",
+                        text = "Show birthdays, holidays, and full-day events in the watch agenda (excluded from watch complication)",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -509,9 +529,14 @@ private fun SyncOptionsCard(
 @Composable
 private fun CalendarToggleRow(
     calendar: PhoneCalendar,
+    upcomingEventCount: Int,
+    totalStoredEventCount: Int,
+    syncWindowDays: Int,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
+    val providerSyncWarning = !calendar.isSyncEnabledOnPhone && upcomingEventCount == 0
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -534,13 +559,27 @@ private fun CalendarToggleRow(
             )
             val subtitle = buildList {
                 if (calendar.isPrimary) add("Primary")
-                if (!calendar.isVisibleOnPhone) add("Hidden on phone")
+                add(
+                    if (upcomingEventCount == 1) "1 event in ${syncWindowDays}d"
+                    else "$upcomingEventCount events in ${syncWindowDays}d",
+                )
+                if (providerSyncWarning) {
+                    if (totalStoredEventCount == 0) {
+                        add("Android provider sync_events=0 (0 stored, ID ${calendar.id})")
+                    } else {
+                        add("Android provider sync_events=0 ($totalStoredEventCount stored, ID ${calendar.id})")
+                    }
+                }
             }.joinToString(" • ")
             if (subtitle.isNotEmpty()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (providerSyncWarning) {
+                        MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
                 )
             }
         }
@@ -557,6 +596,7 @@ private fun WatchPreviewTab(
     events: List<SyncedCalendarEvent>,
     syncWindowDays: Int,
     selectedCalendarCount: Int,
+    unsyncedSelectedCalendars: List<PhoneCalendar>,
     innerPadding: PaddingValues,
     contentPadding: PaddingValues,
 ) {
@@ -564,7 +604,7 @@ private fun WatchPreviewTab(
     val today = remember { LocalDate.now(zoneId) }
     val groupedByDate = remember(events, zoneId) {
         events.groupBy { event ->
-            Instant.ofEpochMilli(event.startEpochMillis).atZone(zoneId).toLocalDate()
+            com.onefishtwo.calendarfilter.shared.CalendarFilterEngine.eventStartLocalDate(event, zoneId)
         }
     }
 
@@ -575,6 +615,33 @@ private fun WatchPreviewTab(
         contentPadding = contentPadding,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
+        if (unsyncedSelectedCalendars.isNotEmpty()) {
+            item(key = "unsynced_warning") {
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = CardDefaults.cardColors(
+                        containerColor = MaterialTheme.colorScheme.errorContainer,
+                    ),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                        Text(
+                            text = "Android CalendarProvider reports sync_events=0",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                        Text(
+                            text = "${unsyncedSelectedCalendars.joinToString { "${it.displayName} (ID ${it.id})" }} has sync_events=0 in Android's CalendarProvider (even if it appears enabled inside Google Calendar), so Android exposes 0 upcoming instances to other apps. Try toggling Sync OFF then back ON for that calendar in Google Calendar → Settings (or toggle Account Sync for Calendar in Android Settings), then tap Refresh.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
+        }
         if (events.isEmpty()) {
             item(key = "empty_preview") {
                 Card(modifier = Modifier.fillMaxWidth()) {
@@ -592,9 +659,9 @@ private fun WatchPreviewTab(
                         )
                         Text(
                             text = if (selectedCalendarCount == 0) {
-                                "Enable one or more calendars on the Calendars tab (or from your Pixel Watch 4 Settings screen)."
+                                "Enable one or more calendars on the Calendars tab (or in the Wear companion app)."
                             } else {
-                                "Only events from your $selectedCalendarCount selected calendar(s) will sync to your watch."
+                                "Only events from your $selectedCalendarCount selected calendar(s) appear in the Wear companion app."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -711,6 +778,7 @@ private fun CalendarFilterAppPreview() {
                 onToggleIncludeAllDay = {},
                 onSyncNow = {},
                 onClearStatusMessage = {},
+                onDismissAlert = {},
             )
         }
     }

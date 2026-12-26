@@ -9,26 +9,27 @@ import com.google.android.gms.wearable.WearableListenerService
 import com.onefishtwo.calendarfilter.shared.CalendarFilterConfig
 import com.onefishtwo.calendarfilter.shared.WearSyncContract
 import com.onefishtwo.calendarfilter.shared.WearSyncJson
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Background Wearable Data Layer listener on the Android phone.
  * Responds to sync requests and calendar-selection updates initiated from the Pixel Watch 4.
+ *
+ * Callbacks run on Play Services' background handler thread, so work is completed before returning
+ * to prevent Play Services from unbinding and canceling DataStore / DataClient operations early.
  */
 class MobileWearListenerService : WearableListenerService() {
-
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
         super.onMessageReceived(messageEvent)
         when (messageEvent.path) {
             WearSyncContract.MSG_REQUEST_SYNC -> {
-                serviceScope.launch {
-                    CalendarSyncCoordinator(applicationContext).syncNow()
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(SYNC_TIMEOUT_MILLIS) {
+                        CalendarSyncCoordinator(applicationContext).syncNow()
+                    }
                 }
             }
 
@@ -39,8 +40,10 @@ class MobileWearListenerService : WearableListenerService() {
                 }.getOrNull() ?: return
 
                 if (incoming.updatedBySource == CalendarFilterConfig.SOURCE_WATCH) {
-                    serviceScope.launch {
-                        CalendarSyncCoordinator(applicationContext).applyRemoteConfigFromWatch(incoming)
+                    runBlocking(Dispatchers.IO) {
+                        withTimeoutOrNull(SYNC_TIMEOUT_MILLIS) {
+                            CalendarSyncCoordinator(applicationContext).applyRemoteConfigFromWatch(incoming)
+                        }
                     }
                 }
             }
@@ -71,18 +74,16 @@ class MobileWearListenerService : WearableListenerService() {
 
         if (configUpdates.isNotEmpty()) {
             val latest = configUpdates.maxBy { it.updatedAtEpochMillis }
-            serviceScope.launch {
-                CalendarSyncCoordinator(applicationContext).applyRemoteConfigFromWatch(latest)
+            runBlocking(Dispatchers.IO) {
+                withTimeoutOrNull(SYNC_TIMEOUT_MILLIS) {
+                    CalendarSyncCoordinator(applicationContext).applyRemoteConfigFromWatch(latest)
+                }
             }
         }
     }
 
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
-    }
-
     companion object {
         private const val TAG = "MobileWearListener"
+        private const val SYNC_TIMEOUT_MILLIS = 15_000L
     }
 }

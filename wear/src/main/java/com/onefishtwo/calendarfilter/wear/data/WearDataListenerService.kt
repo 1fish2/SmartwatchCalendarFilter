@@ -1,6 +1,7 @@
 package com.onefishtwo.calendarfilter.wear.data
 
 import android.content.ComponentName
+import android.content.Context
 import android.util.Log
 import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUpdateRequester
 import com.google.android.gms.wearable.DataEvent
@@ -9,19 +10,18 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.WearableListenerService
 import com.onefishtwo.calendarfilter.shared.WearSyncContract
 import com.onefishtwo.calendarfilter.wear.complication.NextFilteredEventComplicationService
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
-import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Receives synced phone calendars, filter settings, and filtered events in the background on
  * Pixel Watch 4, writes them to [WearLocalStore], and refreshes the watch face complication.
+ *
+ * Work completes before [onDataChanged] returns (on Play Services' background handler thread) so
+ * Play Services cannot unbind and cancel DataStore persistence or complication refresh early.
  */
 class WearDataListenerService : WearableListenerService() {
-
-    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         super.onDataChanged(dataEvents)
@@ -40,41 +40,39 @@ class WearDataListenerService : WearableListenerService() {
 
         if (pendingPayloads.isEmpty()) return
 
-        serviceScope.launch {
-            val syncClient = WearSyncClient(applicationContext)
-            var eventsUpdated = false
-            for ((path, payload, updatedAt) in pendingPayloads) {
-                syncClient.ingestPayload(path, payload, updatedAt)
-                if (path == WearSyncContract.PATH_EVENTS) {
-                    eventsUpdated = true
+        runBlocking(Dispatchers.IO) {
+            withTimeoutOrNull(INGEST_TIMEOUT_MILLIS) {
+                val syncClient = WearSyncClient(applicationContext)
+                var shouldRefreshComplication = false
+                for ((path, payload, updatedAt) in pendingPayloads) {
+                    syncClient.ingestPayload(path, payload, updatedAt)
+                    if (path == WearSyncContract.PATH_EVENTS || path == WearSyncContract.PATH_CONFIG) {
+                        shouldRefreshComplication = true
+                    }
+                }
+                if (shouldRefreshComplication) {
+                    requestComplicationRefresh(applicationContext)
                 }
             }
-            if (eventsUpdated) {
-                requestComplicationRefresh()
-            }
         }
-    }
-
-    private fun requestComplicationRefresh() {
-        runCatching {
-            ComplicationDataSourceUpdateRequester.create(
-                context = applicationContext,
-                complicationDataSourceComponent = ComponentName(
-                    applicationContext,
-                    NextFilteredEventComplicationService::class.java,
-                ),
-            ).requestUpdateAll()
-        }.onFailure { error ->
-            Log.w(TAG, "Unable to request complication update", error)
-        }
-    }
-
-    override fun onDestroy() {
-        serviceScope.cancel()
-        super.onDestroy()
     }
 
     companion object {
         private const val TAG = "WearDataListener"
+        private const val INGEST_TIMEOUT_MILLIS = 15_000L
+
+        fun requestComplicationRefresh(context: Context) {
+            runCatching {
+                ComplicationDataSourceUpdateRequester.create(
+                    context = context.applicationContext,
+                    complicationDataSourceComponent = ComponentName(
+                        context.applicationContext,
+                        NextFilteredEventComplicationService::class.java,
+                    ),
+                ).requestUpdateAll()
+            }.onFailure { error ->
+                Log.w(TAG, "Unable to request complication update", error)
+            }
+        }
     }
 }

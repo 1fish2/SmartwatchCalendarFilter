@@ -11,6 +11,8 @@ data class SyncExecutionResult(
     val calendars: List<PhoneCalendar>,
     val config: CalendarFilterConfig,
     val filteredEvents: List<SyncedCalendarEvent>,
+    val eventCountsByCalendarId: Map<Long, Int>,
+    val totalStoredEventCountsByCalendarId: Map<Long, Int>,
     val syncedAtMillis: Long,
     val publishedToWearLayer: Boolean,
     val errorMessage: String? = null,
@@ -41,6 +43,8 @@ class CalendarSyncCoordinator(
                 calendars = emptyList(),
                 config = currentConfig,
                 filteredEvents = emptyList(),
+                eventCountsByCalendarId = emptyMap(),
+                totalStoredEventCountsByCalendarId = emptyMap(),
                 syncedAtMillis = 0L,
                 publishedToWearLayer = false,
                 errorMessage = "Calendar permission not granted",
@@ -54,7 +58,10 @@ class CalendarSyncCoordinator(
         // On first run after permission grant, default to the calendars currently visible on the phone
         // so the user starts with a sensible set they can immediately narrow down.
         if (!metadata.hasInitializedDefaults && calendars.isNotEmpty()) {
-            val initialIds = calendars.filter { it.isVisibleOnPhone }.map { it.id }.toSet()
+            val initialIds = calendars.filter { it.isVisibleOnPhone && it.isSyncEnabledOnPhone }
+                .map { it.id }
+                .toSet()
+                .ifEmpty { calendars.filter { it.isVisibleOnPhone }.map { it.id }.toSet() }
                 .ifEmpty { calendars.map { it.id }.toSet() }
             config = config.copy(
                 selectedCalendarIds = initialIds,
@@ -75,19 +82,28 @@ class CalendarSyncCoordinator(
 
         val calendarsById = calendars.associateBy { it.id }
         val windowDays = config.syncWindowDays.coerceIn(1, 90)
-        // Start slightly earlier than now so ongoing multi-hour or all-day events are included.
+        // Start slightly earlier than now so ongoing multi-hour and UTC all-day events are included.
         val queryStart = now - ONE_DAY_MILLIS
-        val queryEnd = now + (windowDays + 1L) * ONE_DAY_MILLIS
+        val queryEnd = now + (windowDays + 2L) * ONE_DAY_MILLIS
 
-        val rawInstances = calendarRepository.getEventInstances(
-            calendarIds = config.selectedCalendarIds,
+        val allRawInstances = calendarRepository.getAllEventInstancesInWindow(
             startMillis = queryStart,
             endMillis = queryEnd,
             calendarsById = calendarsById,
         )
+        val totalStoredEventCounts = calendarRepository.getTotalStoredEventCountsByCalendar()
+
+        val allCalendarIds = calendars.map { it.id }.toSet()
+        val allActiveInWindow = CalendarFilterEngine.filterAndPrepareForWatch(
+            rawEvents = allRawInstances,
+            config = config.copy(selectedCalendarIds = allCalendarIds),
+            nowEpochMillis = now,
+            maxPayloadBytes = Int.MAX_VALUE,
+        )
+        val eventCountsByCalendarId = allActiveInWindow.groupingBy { it.calendarId }.eachCount()
 
         val filteredEvents = CalendarFilterEngine.filterAndPrepareForWatch(
-            rawEvents = rawInstances,
+            rawEvents = allRawInstances,
             config = config,
             nowEpochMillis = now,
         )
@@ -105,6 +121,8 @@ class CalendarSyncCoordinator(
                 calendars = calendars,
                 config = config,
                 filteredEvents = filteredEvents,
+                eventCountsByCalendarId = eventCountsByCalendarId,
+                totalStoredEventCountsByCalendarId = totalStoredEventCounts,
                 syncedAtMillis = now,
                 publishedToWearLayer = true,
             )
@@ -116,6 +134,8 @@ class CalendarSyncCoordinator(
                 calendars = calendars,
                 config = config,
                 filteredEvents = filteredEvents,
+                eventCountsByCalendarId = eventCountsByCalendarId,
+                totalStoredEventCountsByCalendarId = totalStoredEventCounts,
                 syncedAtMillis = metadata.lastSyncEpochMillis,
                 publishedToWearLayer = false,
                 errorMessage = message,
@@ -128,9 +148,34 @@ class CalendarSyncCoordinator(
      * than the local phone config, then immediately re-syncs filtered events back to the watch.
      */
     suspend fun applyRemoteConfigFromWatch(incoming: CalendarFilterConfig): SyncExecutionResult {
-        val current = preferences.getConfig()
-        if (CalendarFilterEngine.shouldApplyIncomingConfig(current, incoming)) {
-            preferences.saveConfig(incoming, markDefaultsInitialized = true)
+        var resolvedIncoming = incoming
+        if (calendarRepository.hasCalendarPermission()) {
+            val calendarsById = calendarRepository.getAllCalendars().associateBy { it.id }
+            val failedIds = mutableSetOf<Long>()
+            for (calId in incoming.selectedCalendarIds) {
+                val cal = calendarsById[calId] ?: continue
+                if (!cal.isSyncEnabledOnPhone) {
+                    val enabled = calendarRepository.enableCalendarSync(cal).isSuccess
+                    if (!enabled) {
+                        failedIds += calId
+                    }
+                }
+            }
+            if (failedIds.isNotEmpty()) {
+                resolvedIncoming = incoming.copy(
+                    selectedCalendarIds = incoming.selectedCalendarIds - failedIds,
+                    updatedAtEpochMillis = maxOf(incoming.updatedAtEpochMillis + 1L, clockMillis()),
+                    updatedBySource = CalendarFilterConfig.SOURCE_PHONE,
+                )
+            }
+        }
+
+        preferences.updateConfig(markDefaultsInitialized = true) { current ->
+            if (CalendarFilterEngine.shouldApplyIncomingConfig(current, resolvedIncoming)) {
+                resolvedIncoming
+            } else {
+                current
+            }
         }
         return syncNow()
     }

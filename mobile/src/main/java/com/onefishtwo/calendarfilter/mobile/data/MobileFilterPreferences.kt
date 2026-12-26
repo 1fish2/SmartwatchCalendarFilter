@@ -27,19 +27,7 @@ data class MobileSyncMetadata(
 
 class MobileFilterPreferences(private val context: Context) {
 
-    val configFlow: Flow<CalendarFilterConfig> = context.mobileFilterDataStore.data.map { prefs ->
-        CalendarFilterConfig(
-            selectedCalendarIds = prefs[KEY_SELECTED_IDS]
-                ?.mapNotNull { it.toLongOrNull() }
-                ?.toSet()
-                ?: emptySet(),
-            syncWindowDays = prefs[KEY_SYNC_WINDOW_DAYS]
-                ?: CalendarFilterConfig.DEFAULT_SYNC_WINDOW_DAYS,
-            includeAllDayEvents = prefs[KEY_INCLUDE_ALL_DAY] ?: true,
-            updatedAtEpochMillis = prefs[KEY_UPDATED_AT] ?: 0L,
-            updatedBySource = prefs[KEY_UPDATED_BY] ?: CalendarFilterConfig.SOURCE_UNKNOWN,
-        )
-    }
+    val configFlow: Flow<CalendarFilterConfig> = context.mobileFilterDataStore.data.map(::readConfig)
 
     val syncMetadataFlow: Flow<MobileSyncMetadata> = context.mobileFilterDataStore.data.map { prefs ->
         MobileSyncMetadata(
@@ -53,20 +41,35 @@ class MobileFilterPreferences(private val context: Context) {
 
     suspend fun getSyncMetadata(): MobileSyncMetadata = syncMetadataFlow.first()
 
-    suspend fun saveConfig(
-        config: CalendarFilterConfig,
+    /**
+     * Atomically reads and updates [CalendarFilterConfig] inside a single DataStore transaction
+     * so rapid calendar toggles cannot overwrite each other.
+     */
+    suspend fun updateConfig(
         markDefaultsInitialized: Boolean = true,
-    ) {
+        transform: (CalendarFilterConfig) -> CalendarFilterConfig,
+    ): CalendarFilterConfig {
+        var result = CalendarFilterConfig()
         context.mobileFilterDataStore.edit { prefs ->
-            prefs[KEY_SELECTED_IDS] = config.selectedCalendarIds.map { it.toString() }.toSet()
-            prefs[KEY_SYNC_WINDOW_DAYS] = config.syncWindowDays
-            prefs[KEY_INCLUDE_ALL_DAY] = config.includeAllDayEvents
-            prefs[KEY_UPDATED_AT] = config.updatedAtEpochMillis
-            prefs[KEY_UPDATED_BY] = config.updatedBySource
+            val current = readConfig(prefs)
+            result = transform(current)
+            prefs[KEY_SELECTED_IDS] = result.selectedCalendarIds.map { it.toString() }.toSet()
+            prefs[KEY_SYNC_WINDOW_DAYS] = result.syncWindowDays
+            prefs[KEY_INCLUDE_ALL_DAY] = result.includeAllDayEvents
+            prefs[KEY_UPDATED_AT] = result.updatedAtEpochMillis
+            prefs[KEY_UPDATED_BY] = result.updatedBySource
             if (markDefaultsInitialized) {
                 prefs[KEY_INITIALIZED_DEFAULTS] = true
             }
         }
+        return result
+    }
+
+    suspend fun saveConfig(
+        config: CalendarFilterConfig,
+        markDefaultsInitialized: Boolean = true,
+    ) {
+        updateConfig(markDefaultsInitialized = markDefaultsInitialized) { config }
     }
 
     suspend fun recordSyncResult(syncedAtMillis: Long, eventCount: Int) {
@@ -75,6 +78,18 @@ class MobileFilterPreferences(private val context: Context) {
             prefs[KEY_LAST_SYNC_EVENT_COUNT] = eventCount
         }
     }
+
+    private fun readConfig(prefs: Preferences): CalendarFilterConfig = CalendarFilterConfig(
+        selectedCalendarIds = prefs[KEY_SELECTED_IDS]
+            ?.mapNotNull { it.toLongOrNull() }
+            ?.toSet()
+            ?: emptySet(),
+        syncWindowDays = prefs[KEY_SYNC_WINDOW_DAYS]
+            ?: CalendarFilterConfig.DEFAULT_SYNC_WINDOW_DAYS,
+        includeAllDayEvents = prefs[KEY_INCLUDE_ALL_DAY] ?: true,
+        updatedAtEpochMillis = prefs[KEY_UPDATED_AT] ?: 0L,
+        updatedBySource = prefs[KEY_UPDATED_BY] ?: CalendarFilterConfig.SOURCE_UNKNOWN,
+    )
 
     companion object {
         private val KEY_SELECTED_IDS = stringSetPreferencesKey("selected_calendar_ids")

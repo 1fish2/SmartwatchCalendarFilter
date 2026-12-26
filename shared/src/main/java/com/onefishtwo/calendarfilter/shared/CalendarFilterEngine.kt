@@ -1,5 +1,10 @@
 package com.onefishtwo.calendarfilter.shared
 
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.ZoneOffset
+
 /**
  * Pure filtering, conflict-resolution, and payload-budgeting logic shared across modules.
  */
@@ -7,6 +12,28 @@ object CalendarFilterEngine {
 
     private const val MILLIS_PER_DAY = 86_400_000L
     private const val MAX_DESCRIPTION_CHARS = 240
+
+    /**
+     * Resolves the calendar date for display/grouping. Android's [CalendarContract.Instances]
+     * stores [SyncedCalendarEvent.allDay] timestamps at UTC midnight, so all-day events must be
+     * interpreted in [ZoneOffset.UTC] to avoid shifting backward by a day in negative-offset zones.
+     */
+    fun eventStartLocalDate(
+        event: SyncedCalendarEvent,
+        zoneId: ZoneId = ZoneId.systemDefault(),
+    ): LocalDate = Instant.ofEpochMilli(event.startEpochMillis)
+        .atZone(if (event.allDay) ZoneOffset.UTC else zoneId)
+        .toLocalDate()
+
+    /**
+     * Computes the exclusive end [LocalDate] of an all-day event in UTC, guaranteed to be at least
+     * one day after its start date.
+     */
+    fun allDayEndLocalDateExclusive(event: SyncedCalendarEvent): LocalDate {
+        val startDate = Instant.ofEpochMilli(event.startEpochMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        val endDate = Instant.ofEpochMilli(event.endEpochMillis).atZone(ZoneOffset.UTC).toLocalDate()
+        return if (endDate.isAfter(startDate)) endDate else startDate.plusDays(1)
+    }
 
     /**
      * Filters [rawEvents] strictly to the calendars enabled in [config], removes already-ended
@@ -18,24 +45,33 @@ object CalendarFilterEngine {
         config: CalendarFilterConfig,
         nowEpochMillis: Long,
         maxPayloadBytes: Int = WearSyncContract.MAX_EVENTS_PAYLOAD_BYTES,
+        zoneId: ZoneId = ZoneId.systemDefault(),
     ): List<SyncedCalendarEvent> {
         if (config.selectedCalendarIds.isEmpty()) return emptyList()
 
         val clampedWindowDays = config.syncWindowDays.coerceIn(1, 90)
         val windowEndMillis = nowEpochMillis + clampedWindowDays * MILLIS_PER_DAY
+        val today = Instant.ofEpochMilli(nowEpochMillis).atZone(zoneId).toLocalDate()
+        val windowEndDate = today.plusDays(clampedWindowDays.toLong())
 
         val filtered = rawEvents
             .asSequence()
             .filter { it.calendarId in config.selectedCalendarIds }
             .filter { config.includeAllDayEvents || !it.allDay }
             .filter { event ->
-                val effectiveEnd = maxOf(event.endEpochMillis, event.startEpochMillis)
-                effectiveEnd >= nowEpochMillis && event.startEpochMillis <= windowEndMillis
+                if (event.allDay) {
+                    val startDate = eventStartLocalDate(event, zoneId)
+                    val endDateExclusive = allDayEndLocalDateExclusive(event)
+                    endDateExclusive.isAfter(today) && !startDate.isAfter(windowEndDate)
+                } else {
+                    val effectiveEnd = maxOf(event.endEpochMillis, event.startEpochMillis)
+                    effectiveEnd >= nowEpochMillis && event.startEpochMillis <= windowEndMillis
+                }
             }
             .distinctBy { it.instanceKey }
             .sortedWith(
                 compareBy<SyncedCalendarEvent>(
-                    { it.startEpochMillis },
+                    { sortKeyEpochMillis(it, zoneId) },
                     { !it.allDay },
                     { it.title.lowercase() },
                 ),
@@ -83,16 +119,30 @@ object CalendarFilterEngine {
     }
 
     /**
-     * Picks the next ongoing or upcoming event for watch face complications or quick glance cards.
+     * Picks the next ongoing or upcoming timed event for the watch face complication.
+     * All-day events are excluded from the watch complication so it always highlights timed events.
      */
     fun nextRelevantEvent(
         events: List<SyncedCalendarEvent>,
         nowEpochMillis: Long,
+        @Suppress("UNUSED_PARAMETER") zoneId: ZoneId = ZoneId.systemDefault(),
     ): SyncedCalendarEvent? = events
         .asSequence()
+        .filter { !it.allDay }
         .filter { maxOf(it.endEpochMillis, it.startEpochMillis) >= nowEpochMillis }
-        .sortedBy { it.startEpochMillis }
-        .firstOrNull()
+        .minWithOrNull(
+            compareBy<SyncedCalendarEvent>(
+                { it.startEpochMillis },
+                { it.title.lowercase() },
+            ),
+        )
+
+    private fun sortKeyEpochMillis(event: SyncedCalendarEvent, zoneId: ZoneId): Long =
+        if (event.allDay) {
+            eventStartLocalDate(event, zoneId).atStartOfDay(zoneId).toInstant().toEpochMilli()
+        } else {
+            event.startEpochMillis
+        }
 
     private fun fitWithinPayloadBudget(
         events: List<SyncedCalendarEvent>,

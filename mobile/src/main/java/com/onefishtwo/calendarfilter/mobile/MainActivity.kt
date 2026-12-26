@@ -8,6 +8,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.onefishtwo.calendarfilter.mobile.data.CalendarSyncWorker
@@ -28,6 +29,12 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val writeCalendarPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.RequestPermission(),
+    ) { isGranted ->
+        viewModel.onWriteCalendarPermissionResult(isGranted)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -40,6 +47,13 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(uiState.pendingWritePermissionCalendar) {
+                if (uiState.pendingWritePermissionCalendar != null) {
+                    writeCalendarPermissionLauncher.launch(Manifest.permission.WRITE_CALENDAR)
+                }
+            }
+
             MobileCalendarFilterTheme {
                 CalendarFilterApp(
                     uiState = uiState,
@@ -53,6 +67,7 @@ class MainActivity : ComponentActivity() {
                     onToggleIncludeAllDay = viewModel::setIncludeAllDayEvents,
                     onSyncNow = { viewModel.syncNow(showConfirmation = true) },
                     onClearStatusMessage = viewModel::clearStatusMessage,
+                    onDismissAlert = viewModel::dismissAlertMessage,
                 )
             }
         }
