@@ -32,7 +32,7 @@ The smartwatch app shows your selected upcoming events, while the phone provides
 Both `:mobile` and `:wear` use the identical `applicationId` (`com.onefishtwo.calendarfilter`) and must be signed with the same debug or release keystore so Play Services Wearable Data Layer allows communication between phone and watch.
 
 ```bash
-# Build debug APKs and run unit tests
+# Build debug APKs then run unit tests
 ./gradlew assembleDebug testDebugUnitTest
 
 # Install phone companion APK on connected Android phone
