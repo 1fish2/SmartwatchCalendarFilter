@@ -125,7 +125,7 @@ object CalendarFilterEngine {
     fun nextRelevantEvent(
         events: List<SyncedCalendarEvent>,
         nowEpochMillis: Long,
-        @Suppress("UNUSED_PARAMETER") zoneId: ZoneId = ZoneId.systemDefault(),
+        zoneId: ZoneId = ZoneId.systemDefault(),
     ): SyncedCalendarEvent? = events
         .asSequence()
         .filter { !it.allDay }

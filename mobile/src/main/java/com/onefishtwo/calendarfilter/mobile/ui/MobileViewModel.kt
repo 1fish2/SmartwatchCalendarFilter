@@ -371,6 +371,5 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             }
             observerRegistered = false
         }
-        super.onCleared()
     }
 }
