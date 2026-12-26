@@ -14,6 +14,7 @@ object WearSyncContract {
 
     const val MSG_REQUEST_SYNC = "/calendar-filter/request-sync"
     const val MSG_UPDATE_CONFIG = "/calendar-filter/update-config"
+    const val MSG_SYNC_ERROR = "/calendar-filter/sync-error"
 
     const val KEY_PAYLOAD_JSON = "payload_json"
     const val KEY_UPDATED_AT = "updated_at_epoch_millis"

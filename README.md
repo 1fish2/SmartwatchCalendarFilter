@@ -1,10 +1,17 @@
 # Smartwatch Calendar Filter (Pixel Watch 4 + Android Companion)
 
-A multi-module Wear OS (Pixel Watch 4) and Android companion app that filters which of your Android phone's calendars sync to your watch, with a two-way synced **Settings** screen on **both the phone and the Pixel Watch 4**.
+**Calendar: Watch Filter** companion apps for Wear OS and Android apps let you view select events on your smartwatch without scrolling through shared family calendars. (You can still see all your calendars in Wear OS Calendar app.)
 
-## Why a Companion Sync App?
+The smartwatch app shows your selected upcoming events, while the phone provides access to the CalendarProvider database and an easier UI to select calendars and adjust settings.
 
-Android and Wear OS do not expose a public API for third-party apps to modify Google Calendar's built-in system sync filter. Instead, this app reads your phone's calendars via `CalendarContract`, filters occurrences to your selected calendars, and replicates only the selected calendars and upcoming events to your Pixel Watch 4 via the Google Play Services **Wearable Data Layer API** (`DataClient` + `MessageClient`).
+## First-Time Setup
+
+1. Open **Watch Calendar Filter** on your Android phone and grant `READ_CALENDAR` permission. 
+2. Toggle which calendars to sync on the **Calendars** tab (or open **Calendars** on your Pixel Watch 4 to toggle them from your wrist).
+3. The first time you enable viewing a shared (not owned) calendar, it might ask you to grant `WRITE_CALENDAR` permission.
+4. (Optionally) add the **Next Filtered Event** complication to your Pixel Watch 4 watch face. (This is the fast way to view your next event. Tap to see your upcoming events on select calendars.)
+
+* View the filtered event list by tapping the **Next Filtered Event** complication or opening the **Calendar Filter** app.
 
 ## Modules
 
@@ -35,8 +42,19 @@ adb -s <PHONE_SERIAL> install -r mobile/build/outputs/apk/debug/mobile-debug.apk
 adb -s <WATCH_IP_PORT> install -r wear/build/outputs/apk/debug/wear-debug.apk
 ```
 
-## First-Time Setup
+## Development tips
 
-1. Open **Watch Calendar Filter** on your Android phone and grant `READ_CALENDAR` permission.
-2. Toggle which calendars to sync on the **Calendars** tab (or open **Calendars** on your Pixel Watch 4 to toggle them from your wrist).
-3. Optionally add the **Next Filtered Event** complication to your Pixel Watch 4 watch face.
+```bash
+# Pair adb to a watch:
+adb pair <IP_ADDRESS>:<PORT>
+
+# Reconnect with the watch:
+adb connect <IP_ADDRESS>:<PORT>
+
+# On mobile, list available calendars and their sync status in this format:
+#    Row: 4 _id=5, calendar_displayName=Holidays in United States, sync_events=1
+adb -s <SERIAL> shell content query --uri content://com.android.calendar/calendars --projection _id:calendar_displayName:account_type:sync_events
+
+# Update a calendar to turn on sync_events
+adb -s <SERIAL> shell content update --uri content://com.android.calendar/calendars --where "_id=5" --bind sync_events
+```

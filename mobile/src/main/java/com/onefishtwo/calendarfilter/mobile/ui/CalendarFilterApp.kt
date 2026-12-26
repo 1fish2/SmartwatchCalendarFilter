@@ -121,7 +121,7 @@ fun CalendarFilterApp(
                             overflow = TextOverflow.Ellipsis,
                         )
                         Text(
-                            text = "Filters the Wear companion app & complication",
+                            text = "Filters calendars in the \"Calendar Filter\" Wear companion app & complication",
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -334,7 +334,7 @@ private fun CalendarSettingsTab(
                                 CalendarToggleRow(
                                     calendar = calendar,
                                     upcomingEventCount = uiState.eventCountsByCalendarId[calendar.id] ?: 0,
-                                    totalStoredEventCount = uiState.totalStoredEventCountsByCalendarId[calendar.id] ?: 0,
+                                    syncFailedPreviously = calendar.id in uiState.failedSyncCalendarIds,
                                     syncWindowDays = uiState.config.syncWindowDays,
                                     checked = isSelected,
                                     onCheckedChange = { checked ->
@@ -530,12 +530,13 @@ private fun SyncOptionsCard(
 private fun CalendarToggleRow(
     calendar: PhoneCalendar,
     upcomingEventCount: Int,
-    totalStoredEventCount: Int,
+    syncFailedPreviously: Boolean,
     syncWindowDays: Int,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
 ) {
-    val providerSyncWarning = !calendar.isSyncEnabledOnPhone && upcomingEventCount == 0
+    val isReadable = calendar.isSyncEnabledOnPhone || upcomingEventCount > 0
+    val showFailureColor = !isReadable && syncFailedPreviously
 
     Row(
         modifier = Modifier
@@ -559,23 +560,20 @@ private fun CalendarToggleRow(
             )
             val subtitle = buildList {
                 if (calendar.isPrimary) add("Primary")
-                add(
-                    if (upcomingEventCount == 1) "1 event in ${syncWindowDays}d"
-                    else "$upcomingEventCount events in ${syncWindowDays}d",
-                )
-                if (providerSyncWarning) {
-                    if (totalStoredEventCount == 0) {
-                        add("Android provider sync_events=0 (0 stored, ID ${calendar.id})")
-                    } else {
-                        add("Android provider sync_events=0 ($totalStoredEventCount stored, ID ${calendar.id})")
-                    }
+                when {
+                    isReadable -> add(
+                        if (upcomingEventCount == 1) "1 event in ${syncWindowDays}d"
+                        else "$upcomingEventCount events in ${syncWindowDays}d",
+                    )
+                    syncFailedPreviously -> add("Couldn't enable phone calendar sync")
+                    else -> add("Turns on phone sync when enabled")
                 }
             }.joinToString(" • ")
             if (subtitle.isNotEmpty()) {
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (providerSyncWarning) {
+                    color = if (showFailureColor) {
                         MaterialTheme.colorScheme.error
                     } else {
                         MaterialTheme.colorScheme.onSurfaceVariant
@@ -628,13 +626,13 @@ private fun WatchPreviewTab(
                         verticalArrangement = Arrangement.spacedBy(4.dp),
                     ) {
                         Text(
-                            text = "Android CalendarProvider reports sync_events=0",
+                            text = "Some selected calendars aren't synced on phone",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )
                         Text(
-                            text = "${unsyncedSelectedCalendars.joinToString { "${it.displayName} (ID ${it.id})" }} has sync_events=0 in Android's CalendarProvider (even if it appears enabled inside Google Calendar), so Android exposes 0 upcoming instances to other apps. Try toggling Sync OFF then back ON for that calendar in Google Calendar → Settings (or toggle Account Sync for Calendar in Android Settings), then tap Refresh.",
+                            text = "${unsyncedSelectedCalendars.joinToString { it.displayName }} doesn't have local events synced yet. Try toggling it off and back on in the Calendars tab, then tap Refresh.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
                         )

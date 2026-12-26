@@ -22,6 +22,7 @@ data class WearUiState(
     val syncedAtEpochMillis: Long = 0L,
     val isPhoneConnected: Boolean = false,
     val isSyncRequested: Boolean = false,
+    val alertMessage: String? = null,
 ) {
     val selectedCalendarCount: Int
         get() = calendars.count { it.id in config.selectedCalendarIds }
@@ -47,6 +48,12 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
                         isSyncRequested = false,
                     )
                 }
+            }
+        }
+
+        viewModelScope.launch {
+            localStore.pendingAlertFlow.collect { alert ->
+                _uiState.update { it.copy(alertMessage = alert) }
             }
         }
 
@@ -99,6 +106,13 @@ class WearViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleIncludeAllDay(include: Boolean) {
         updateConfigFromWatch { current ->
             current.copy(includeAllDayEvents = include)
+        }
+    }
+
+    fun dismissAlert() {
+        viewModelScope.launch {
+            localStore.clearPendingAlert()
+            _uiState.update { it.copy(alertMessage = null) }
         }
     }
 

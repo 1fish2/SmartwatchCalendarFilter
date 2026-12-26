@@ -152,12 +152,14 @@ class CalendarSyncCoordinator(
         if (calendarRepository.hasCalendarPermission()) {
             val calendarsById = calendarRepository.getAllCalendars().associateBy { it.id }
             val failedIds = mutableSetOf<Long>()
+            val failedNames = mutableListOf<String>()
             for (calId in incoming.selectedCalendarIds) {
                 val cal = calendarsById[calId] ?: continue
                 if (!cal.isSyncEnabledOnPhone) {
                     val enabled = calendarRepository.enableCalendarSync(cal).isSuccess
                     if (!enabled) {
                         failedIds += calId
+                        failedNames += cal.displayName
                     }
                 }
             }
@@ -167,6 +169,12 @@ class CalendarSyncCoordinator(
                     updatedAtEpochMillis = maxOf(incoming.updatedAtEpochMillis + 1L, clockMillis()),
                     updatedBySource = CalendarFilterConfig.SOURCE_PHONE,
                 )
+                val reason = if (!calendarRepository.hasWriteCalendarPermission()) {
+                    "Couldn't enable ${failedNames.joinToString()}. Open Calendar: Watch Filter on your phone to allow calendar access."
+                } else {
+                    "Couldn't enable phone sync for ${failedNames.joinToString()}. Turned it back off."
+                }
+                publisher.sendErrorToWatch(reason)
             }
         }
 

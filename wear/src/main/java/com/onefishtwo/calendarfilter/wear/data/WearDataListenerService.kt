@@ -7,6 +7,7 @@ import androidx.wear.watchface.complications.datasource.ComplicationDataSourceUp
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import com.onefishtwo.calendarfilter.shared.WearSyncContract
 import com.onefishtwo.calendarfilter.wear.complication.NextFilteredEventComplicationService
@@ -22,6 +23,20 @@ import kotlinx.coroutines.withTimeoutOrNull
  * Play Services cannot unbind and cancel DataStore persistence or complication refresh early.
  */
 class WearDataListenerService : WearableListenerService() {
+
+    override fun onMessageReceived(messageEvent: MessageEvent) {
+        super.onMessageReceived(messageEvent)
+        if (messageEvent.path == WearSyncContract.MSG_SYNC_ERROR) {
+            val message = messageEvent.data.toString(Charsets.UTF_8).trim()
+            if (message.isNotEmpty()) {
+                runBlocking(Dispatchers.IO) {
+                    withTimeoutOrNull(INGEST_TIMEOUT_MILLIS) {
+                        WearLocalStore(applicationContext).savePendingAlert(message)
+                    }
+                }
+            }
+        }
+    }
 
     override fun onDataChanged(dataEvents: DataEventBuffer) {
         super.onDataChanged(dataEvents)

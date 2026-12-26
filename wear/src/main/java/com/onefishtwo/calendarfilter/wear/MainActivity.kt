@@ -26,6 +26,7 @@ class MainActivity : ComponentActivity() {
                     onToggleCalendar = viewModel::toggleCalendar,
                     onCycleSyncWindow = viewModel::cycleSyncWindowDays,
                     onToggleIncludeAllDay = viewModel::toggleIncludeAllDay,
+                    onDismissAlert = viewModel::dismissAlert,
                 )
             }
         }

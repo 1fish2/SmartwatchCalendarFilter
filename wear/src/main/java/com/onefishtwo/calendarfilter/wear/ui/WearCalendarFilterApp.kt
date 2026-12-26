@@ -34,6 +34,8 @@ import androidx.navigation3.ui.NavDisplay
 import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.AlertDialog
+import androidx.wear.compose.material3.AlertDialogDefaults
 import androidx.wear.compose.material3.AppScaffold
 import androidx.wear.compose.material3.ButtonDefaults
 import androidx.wear.compose.material3.Card
@@ -82,11 +84,24 @@ fun WearCalendarFilterApp(
     onToggleCalendar: (Long, Boolean) -> Unit,
     onCycleSyncWindow: () -> Unit,
     onToggleIncludeAllDay: (Boolean) -> Unit,
+    onDismissAlert: () -> Unit = {},
 ) {
     val backStack = rememberNavBackStack(AgendaRoute)
 
     // Single outer AppScaffold across the entire Wear OS app.
     AppScaffold {
+        AlertDialog(
+            visible = uiState.alertMessage != null,
+            onDismissRequest = onDismissAlert,
+            title = { Text("Calendar Sync") },
+            text = { Text(uiState.alertMessage.orEmpty()) },
+            edgeButton = {
+                AlertDialogDefaults.EdgeButton(onClick = onDismissAlert) {
+                    Text("OK")
+                }
+            },
+        )
+
         NavDisplay(
             backStack = backStack,
             sceneStrategies = listOf(rememberSwipeDismissableSceneStrategy()),
@@ -468,7 +483,7 @@ private fun WearCalendarSettingsScreen(
                                 !calendar.isSyncEnabledOnPhone -> {
                                     {
                                         Text(
-                                            text = "Provider sync=0",
+                                            text = "Enables on phone",
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
                                         )

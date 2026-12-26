@@ -36,6 +36,7 @@ data class MobileUiState(
     val isSyncing: Boolean = false,
     val statusMessage: String? = null,
     val alertMessage: String? = null,
+    val failedSyncCalendarIds: Set<Long> = emptySet(),
     val pendingWritePermissionCalendar: PhoneCalendar? = null,
 ) {
     val calendarsByAccount: Map<String, List<PhoneCalendar>>
@@ -180,6 +181,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             val calendars = _uiState.value.calendars
             val enabledIds = mutableSetOf<Long>()
             val failedNames = mutableListOf<String>()
+            val failedIds = mutableSetOf<Long>()
 
             for (calendar in calendars) {
                 if (calendar.isSyncEnabledOnPhone) {
@@ -190,6 +192,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
                     enabledIds += calendar.id
                 } else {
                     failedNames += calendar.displayName
+                    failedIds += calendar.id
                 }
             }
 
@@ -197,7 +200,8 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             if (failedNames.isNotEmpty()) {
                 _uiState.update {
                     it.copy(
-                        alertMessage = "Skipped ${failedNames.joinToString()} because Android CalendarProvider sync_events=0 could not be enabled. Toggle an individual calendar to grant write permission.",
+                        failedSyncCalendarIds = it.failedSyncCalendarIds + failedIds,
+                        alertMessage = "Skipped ${failedNames.joinToString()} because phone calendar sync could not be enabled. Toggle a calendar individually to grant permission.",
                     )
                 }
             }
@@ -237,7 +241,8 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             }
             _uiState.update {
                 it.copy(
-                    statusMessage = "Enabled Android Calendar sync for \"${calendar.displayName}\"",
+                    failedSyncCalendarIds = it.failedSyncCalendarIds - calendar.id,
+                    statusMessage = "Enabled phone calendar sync for \"${calendar.displayName}\"",
                 )
             }
             // Schedule a short follow-up refresh in case the sync adapter takes ~1-2s to populate Instances.
@@ -267,6 +272,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             _uiState.update {
                 it.copy(
                     config = updated,
+                    failedSyncCalendarIds = it.failedSyncCalendarIds + calendar.id,
                     alertMessage = reason,
                 )
             }
@@ -320,6 +326,9 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
                     filteredEvents = result.filteredEvents,
                     eventCountsByCalendarId = result.eventCountsByCalendarId,
                     totalStoredEventCountsByCalendarId = result.totalStoredEventCountsByCalendarId,
+                    failedSyncCalendarIds = state.failedSyncCalendarIds.filterNot { id ->
+                        result.calendars.any { it.id == id && it.isSyncEnabledOnPhone }
+                    }.toSet(),
                     connectedWatches = watches,
                     lastSyncEpochMillis = if (result.syncedAtMillis > 0L) result.syncedAtMillis else state.lastSyncEpochMillis,
                     isSyncing = false,

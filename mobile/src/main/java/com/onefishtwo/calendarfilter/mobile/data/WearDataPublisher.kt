@@ -26,8 +26,21 @@ data class ConnectedWatchNode(
 class WearDataPublisher(private val context: Context) {
 
     private val dataClient by lazy { Wearable.getDataClient(context) }
+    private val messageClient by lazy { Wearable.getMessageClient(context) }
     private val nodeClient by lazy { Wearable.getNodeClient(context) }
     private val capabilityClient by lazy { Wearable.getCapabilityClient(context) }
+
+    suspend fun sendErrorToWatch(message: String) {
+        val nodes = getConnectedWatchNodes()
+        val payload = message.toByteArray(Charsets.UTF_8)
+        for (node in nodes) {
+            runCatching {
+                messageClient.sendMessage(node.id, WearSyncContract.MSG_SYNC_ERROR, payload).await()
+            }.onFailure { error ->
+                Log.w(TAG, "Unable to deliver error message to watch node ${node.id}", error)
+            }
+        }
+    }
 
     suspend fun getConnectedWatchNodes(): List<ConnectedWatchNode> {
         return try {

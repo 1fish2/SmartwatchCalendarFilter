@@ -83,10 +83,27 @@ class WearLocalStore(private val context: Context) {
         }
     }
 
+    val pendingAlertFlow: Flow<String?> = context.wearCalendarDataStore.data.map { prefs ->
+        prefs[KEY_PENDING_ALERT]?.takeIf { it.isNotBlank() }
+    }
+
+    suspend fun savePendingAlert(message: String) {
+        context.wearCalendarDataStore.edit { prefs ->
+            prefs[KEY_PENDING_ALERT] = message
+        }
+    }
+
+    suspend fun clearPendingAlert() {
+        context.wearCalendarDataStore.edit { prefs ->
+            prefs.remove(KEY_PENDING_ALERT)
+        }
+    }
+
     companion object {
         private val KEY_CALENDARS_JSON = stringPreferencesKey("calendars_json")
         private val KEY_EVENTS_JSON = stringPreferencesKey("events_json")
         private val KEY_CONFIG_JSON = stringPreferencesKey("config_json")
         private val KEY_SYNCED_AT = longPreferencesKey("synced_at_epoch_millis")
+        private val KEY_PENDING_ALERT = stringPreferencesKey("pending_alert_message")
     }
 }
