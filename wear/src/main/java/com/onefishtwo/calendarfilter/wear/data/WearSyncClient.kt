@@ -13,6 +13,7 @@ import com.onefishtwo.calendarfilter.shared.SyncedCalendarEvent
 import com.onefishtwo.calendarfilter.shared.WearSyncContract
 import com.onefishtwo.calendarfilter.shared.WearSyncJson
 import kotlinx.coroutines.tasks.await
+import androidx.core.net.toUri
 
 /**
  * Handles Wearable Data Layer reads and outbound messages from Pixel Watch 4 to the Android phone.
@@ -32,7 +33,7 @@ class WearSyncClient(
      */
     suspend fun pullCachedDataItems() {
         runCatching {
-            val uri = Uri.parse("wear://*${WearSyncContract.PATH_PREFIX}")
+            val uri = "wear://*${WearSyncContract.PATH_PREFIX}".toUri()
             val buffer = dataClient.getDataItems(uri, com.google.android.gms.wearable.DataClient.FILTER_PREFIX).await()
             try {
                 for (item in buffer) {
