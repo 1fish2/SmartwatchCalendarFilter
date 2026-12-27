@@ -54,7 +54,7 @@ kotlin {
 }
 
 dependencies {
-    implementation(project(":shared"))
+    implementation(projects.shared)
 
     val composeBom = platform(libs.androidx.compose.bom)
     implementation(composeBom)
