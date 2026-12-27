@@ -3,8 +3,6 @@ package com.onefishtwo.calendarfilter.mobile.data
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -27,7 +25,6 @@ class CalendarSyncWorker(
 
     companion object {
         private const val PERIODIC_WORK_NAME = "calendar_filter_periodic_sync"
-        private const val ONE_TIME_WORK_NAME = "calendar_filter_immediate_sync"
 
         fun schedulePeriodicSync(context: Context) {
             val request = PeriodicWorkRequestBuilder<CalendarSyncWorker>(
@@ -41,13 +38,5 @@ class CalendarSyncWorker(
             )
         }
 
-        fun enqueueImmediateSync(context: Context) {
-            val request = OneTimeWorkRequestBuilder<CalendarSyncWorker>().build()
-            WorkManager.getInstance(context).enqueueUniqueWork(
-                ONE_TIME_WORK_NAME,
-                ExistingWorkPolicy.REPLACE,
-                request,
-            )
-        }
     }
 }

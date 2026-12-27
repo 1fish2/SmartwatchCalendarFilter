@@ -146,14 +146,12 @@ class CalendarFilterEngineTest {
             CalendarFilterEngine.nextRelevantEvent(
                 events = listOf(allDayCal1),
                 nowEpochMillis = nowMorningPst,
-                zoneId = pacific,
             ),
         )
 
         val picked = CalendarFilterEngine.nextRelevantEvent(
             events = listOf(allDayCal1, timedCal2),
             nowEpochMillis = nowMorningPst,
-            zoneId = pacific,
         )
 
         assertEquals(2L, picked?.eventId)

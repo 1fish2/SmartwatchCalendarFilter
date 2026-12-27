@@ -33,11 +33,11 @@ class WearDataPublisher(private val context: Context) {
     suspend fun sendErrorToWatch(message: String) {
         val nodes = getConnectedWatchNodes()
         val payload = message.toByteArray(Charsets.UTF_8)
-        for (node in nodes) {
+        for ((id) in nodes) {
             runCatching {
-                messageClient.sendMessage(node.id, WearSyncContract.MSG_SYNC_ERROR, payload).await()
+                messageClient.sendMessage(id, WearSyncContract.MSG_SYNC_ERROR, payload).await()
             }.onFailure { error ->
-                Log.w(TAG, "Unable to deliver error message to watch node ${node.id}", error)
+                Log.w(TAG, "Unable to deliver error message to watch node $id", error)
             }
         }
     }

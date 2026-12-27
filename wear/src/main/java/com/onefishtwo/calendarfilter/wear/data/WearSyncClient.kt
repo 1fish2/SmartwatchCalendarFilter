@@ -1,7 +1,6 @@
 package com.onefishtwo.calendarfilter.wear.data
 
 import android.content.Context
-import android.net.Uri
 import android.util.Log
 import com.google.android.gms.wearable.CapabilityClient
 import com.google.android.gms.wearable.DataMapItem
@@ -80,7 +79,7 @@ class WearSyncClient(
     }
 
     /**
-     * Asks the paired Android phone to query [CalendarContract] and push a fresh filtered snapshot.
+     * Asks the paired Android phone to query [android.provider.CalendarContract] and push a fresh filtered snapshot.
      */
     suspend fun requestPhoneSync(): Boolean {
         val nodeIds = findPhoneNodeIds()

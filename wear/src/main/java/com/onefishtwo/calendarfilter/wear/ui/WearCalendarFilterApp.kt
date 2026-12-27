@@ -294,7 +294,7 @@ private fun WearAgendaScreen(
                     }
                 }
             } else {
-                groupedEvents.forEach { (date, dayEvents) ->
+                groupedEvents.forEach { [date, dayEvents] ->
                     item(key = "day_$date") {
                         ListSubHeader(
                             modifier = Modifier
@@ -434,7 +434,7 @@ private fun WearCalendarSettingsScreen(
                     }
                 }
             } else {
-                groupedCalendars.forEach { (accountName, calendars) ->
+                groupedCalendars.forEach { [accountName, calendars] ->
                     item(key = "acct_$accountName") {
                         ListSubHeader(
                             modifier = Modifier

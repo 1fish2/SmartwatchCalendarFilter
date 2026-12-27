@@ -1,10 +1,16 @@
+# IDE & Local Environment
 *.iml
-.gradle
+.gradle/
 /local.properties
+keystore.properties
+secrets.properties
+.DS_Store
+/tmp/
 
 .idea/**/workspace.xml
 .idea/**/tasks.xml
 .idea/**/usage.statistics.xml
+.idea/deploymentTargetSelector.xml
 .idea/**/dictionaries
 .idea/**/shelf
 .idea/**/appInsightsSettings.xml
@@ -19,23 +25,24 @@
 .idea/navEditor.xml
 .idea/runConfigurations.xml
 
-/tmp/
+# Firebase / Google Services
 google-services.json
 
-# Generated files
-.DS_Store
+# Generated & guild files
 .navigation/
-/build
 /captures
 .externalNativeBuild
 .cxx
 *.dex
 *.class
+.kotlin/
 bin/
 gen/
 out/
 proguard/
 *.log
+.ksp/
+generated/
 **/build/
 **/release/
 
@@ -45,6 +52,6 @@ proguard/
 *.ap_
 *.aab
 
-# Keep signing keys out of version control
+# Signing keys
 *.jks
 *.keystore

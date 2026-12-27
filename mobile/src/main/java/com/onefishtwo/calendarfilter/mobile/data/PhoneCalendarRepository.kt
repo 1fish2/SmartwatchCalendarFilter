@@ -81,7 +81,7 @@ class PhoneCalendarRepository(private val context: Context) {
             null,
             null,
         )?.use { cursor ->
-            if (cursor.moveToFirst()) cursor.getInt(0) == 1 else false
+            cursor.moveToFirst() && cursor.getInt(0) == 1
         } ?: false
     }
 
@@ -162,7 +162,7 @@ class PhoneCalendarRepository(private val context: Context) {
 
     /**
      * Queries all non-canceled expanded instances across all calendars within `[startMillis, endMillis]`.
-     * Filtering by selected calendar IDs is performed in Kotlin by [CalendarFilterEngine] so per-calendar
+     * Filtering by selected calendar IDs is performed in Kotlin by [com.onefishtwo.calendarfilter.shared.CalendarFilterEngine] so per-calendar
      * upcoming event counts can also be shown in Settings and SQLite `IN`-clause quirks are avoided.
      */
     suspend fun getAllEventInstancesInWindow(

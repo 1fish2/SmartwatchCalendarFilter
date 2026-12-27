@@ -31,7 +31,6 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,7 +73,6 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CalendarFilterApp(
     uiState: MobileUiState,
@@ -315,7 +313,7 @@ private fun CalendarSettingsTab(
                 }
             }
         } else {
-            uiState.calendarsByAccount.forEach { (accountName, accountCalendars) ->
+            uiState.calendarsByAccount.forEach { [accountName, accountCalendars] ->
                 item(key = "account_header_$accountName") {
                     Text(
                         text = accountName,
@@ -668,7 +666,7 @@ private fun WatchPreviewTab(
                 }
             }
         } else {
-            groupedByDate.forEach { (date, dayEvents) ->
+            groupedByDate.forEach { [date, dayEvents] ->
                 item(key = "day_header_$date") {
                     Text(
                         text = formatDayHeader(date, today),

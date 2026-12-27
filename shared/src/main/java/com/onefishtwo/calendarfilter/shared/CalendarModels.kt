@@ -3,7 +3,7 @@ package com.onefishtwo.calendarfilter.shared
 import kotlinx.serialization.Serializable
 
 /**
- * Metadata for a single calendar discovered on the companion Android phone via [CalendarContract.Calendars].
+ * Metadata for a single calendar discovered on the companion Android phone via [android.provider.CalendarContract.Calendars].
  */
 @Serializable
 data class PhoneCalendar(
@@ -18,7 +18,7 @@ data class PhoneCalendar(
 )
 
 /**
- * An expanded calendar occurrence (from [CalendarContract.Instances]) belonging to one of the
+ * An expanded calendar occurrence (from [android.provider.CalendarContract.Instances]) belonging to one of the
  * user-selected calendars and synced to the Pixel Watch.
  */
 @Serializable

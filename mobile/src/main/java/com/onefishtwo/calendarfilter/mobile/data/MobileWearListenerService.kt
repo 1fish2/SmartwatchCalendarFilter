@@ -12,6 +12,7 @@ import com.onefishtwo.calendarfilter.shared.WearSyncJson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Background Wearable Data Layer listener on the Android phone.
@@ -27,7 +28,7 @@ class MobileWearListenerService : WearableListenerService() {
         when (messageEvent.path) {
             WearSyncContract.MSG_REQUEST_SYNC -> {
                 runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(SYNC_TIMEOUT_MILLIS) {
+                    withTimeoutOrNull(SYNC_TIMEOUT_MILLIS.milliseconds) {
                         CalendarSyncCoordinator(applicationContext).syncNow()
                     }
                 }
@@ -41,7 +42,7 @@ class MobileWearListenerService : WearableListenerService() {
 
                 if (incoming.updatedBySource == CalendarFilterConfig.SOURCE_WATCH) {
                     runBlocking(Dispatchers.IO) {
-                        withTimeoutOrNull(SYNC_TIMEOUT_MILLIS) {
+                        withTimeoutOrNull(SYNC_TIMEOUT_MILLIS.milliseconds) {
                             CalendarSyncCoordinator(applicationContext).applyRemoteConfigFromWatch(incoming)
                         }
                     }
@@ -75,7 +76,7 @@ class MobileWearListenerService : WearableListenerService() {
         if (configUpdates.isNotEmpty()) {
             val latest = configUpdates.maxBy { it.updatedAtEpochMillis }
             runBlocking(Dispatchers.IO) {
-                withTimeoutOrNull(SYNC_TIMEOUT_MILLIS) {
+                withTimeoutOrNull(SYNC_TIMEOUT_MILLIS.milliseconds) {
                     CalendarSyncCoordinator(applicationContext).applyRemoteConfigFromWatch(latest)
                 }
             }

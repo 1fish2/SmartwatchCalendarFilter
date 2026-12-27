@@ -23,6 +23,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.time.Duration.Companion.milliseconds
 
 data class MobileUiState(
     val hasCalendarPermission: Boolean = false,
@@ -89,7 +90,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
                 preferences.syncMetadataFlow,
             ) { config, metadata ->
                 config to metadata
-            }.collect { (config, metadata) ->
+            }.collect { [config, metadata] ->
                 val isNewWatchUpdate =
                     config.updatedBySource == CalendarFilterConfig.SOURCE_WATCH &&
                         config.updatedAtEpochMillis > lastObservedRemoteConfigTimestamp
@@ -248,7 +249,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
             // Schedule a short follow-up refresh in case the sync adapter takes ~1-2s to populate Instances.
             followUpRefreshJob?.cancel()
             followUpRefreshJob = viewModelScope.launch {
-                delay(2_000)
+                delay(2_000.milliseconds)
                 launchSync(showConfirmation = false)
             }
         } else {
@@ -296,7 +297,7 @@ class MobileViewModel(application: Application) : AndroidViewModel(application) 
     private fun triggerDebouncedSync() {
         debounceJob?.cancel()
         debounceJob = viewModelScope.launch {
-            delay(200)
+            delay(200.milliseconds)
             launchSync(showConfirmation = false)
         }
     }

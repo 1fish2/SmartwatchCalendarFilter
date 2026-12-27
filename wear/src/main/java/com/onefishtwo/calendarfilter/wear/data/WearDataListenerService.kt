@@ -14,6 +14,7 @@ import com.onefishtwo.calendarfilter.wear.complication.NextFilteredEventComplica
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * Receives synced phone calendars, filter settings, and filtered events in the background on
@@ -30,7 +31,7 @@ class WearDataListenerService : WearableListenerService() {
             val message = messageEvent.data.toString(Charsets.UTF_8).trim()
             if (message.isNotEmpty()) {
                 runBlocking(Dispatchers.IO) {
-                    withTimeoutOrNull(INGEST_TIMEOUT_MILLIS) {
+                    withTimeoutOrNull(INGEST_TIMEOUT_MILLIS.milliseconds) {
                         WearLocalStore(applicationContext).savePendingAlert(message)
                     }
                 }
@@ -56,10 +57,10 @@ class WearDataListenerService : WearableListenerService() {
         if (pendingPayloads.isEmpty()) return
 
         runBlocking(Dispatchers.IO) {
-            withTimeoutOrNull(INGEST_TIMEOUT_MILLIS) {
+            withTimeoutOrNull(INGEST_TIMEOUT_MILLIS.milliseconds) {
                 val syncClient = WearSyncClient(applicationContext)
                 var shouldRefreshComplication = false
-                for ((path, payload, updatedAt) in pendingPayloads) {
+                for ([path, payload, updatedAt] in pendingPayloads) {
                     syncClient.ingestPayload(path, payload, updatedAt)
                     if (path == WearSyncContract.PATH_EVENTS || path == WearSyncContract.PATH_CONFIG) {
                         shouldRefreshComplication = true

@@ -14,7 +14,7 @@ object CalendarFilterEngine {
     private const val MAX_DESCRIPTION_CHARS = 240
 
     /**
-     * Resolves the calendar date for display/grouping. Android's [CalendarContract.Instances]
+     * Resolves the calendar date for display/grouping. Android's [android.provider.CalendarContract.Instances]
      * stores [SyncedCalendarEvent.allDay] timestamps at UTC midnight, so all-day events must be
      * interpreted in [ZoneOffset.UTC] to avoid shifting backward by a day in negative-offset zones.
      */
@@ -70,7 +70,7 @@ object CalendarFilterEngine {
             }
             .distinctBy { it.instanceKey }
             .sortedWith(
-                compareBy<SyncedCalendarEvent>(
+                compareBy(
                     { sortKeyEpochMillis(it, zoneId) },
                     { !it.allDay },
                     { it.title.lowercase() },
@@ -125,13 +125,12 @@ object CalendarFilterEngine {
     fun nextRelevantEvent(
         events: List<SyncedCalendarEvent>,
         nowEpochMillis: Long,
-        zoneId: ZoneId = ZoneId.systemDefault(),
     ): SyncedCalendarEvent? = events
         .asSequence()
         .filter { !it.allDay }
         .filter { maxOf(it.endEpochMillis, it.startEpochMillis) >= nowEpochMillis }
         .minWithOrNull(
-            compareBy<SyncedCalendarEvent>(
+            compareBy(
                 { it.startEpochMillis },
                 { it.title.lowercase() },
             ),
