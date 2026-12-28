@@ -304,6 +304,7 @@ private fun WearAgendaScreen(
                                     ListHeaderDefaults.minimumTopListContentPadding,
                                     ListHeaderDefaults.minimumBottomListContentPadding,
                                 ),
+                            contentColor = MaterialTheme.colorScheme.primaryDim,
                             transformation = SurfaceTransformation(transformationSpec),
                         ) {
                             Text(formatWearDayHeader(date, today))
@@ -314,8 +315,10 @@ private fun WearAgendaScreen(
                         val timeRange = remember(event, zoneId) {
                             formatWearTimeRange(event, zoneId)
                         }
+                        val cardColors = CardDefaults.cardColors()
                         TitleCard(
                             onClick = { onOpenEvent(event.instanceKey) },
+                            colors = cardColors.copy(subtitleColor = cardColors.titleColor),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .transformedHeight(this, transformationSpec)
@@ -345,10 +348,8 @@ private fun WearAgendaScreen(
                                 }
                             },
                             subtitle = {
-                                val detail = if (event.location.isNotBlank()) {
-                                    "${event.calendarDisplayName} • ${event.location}"
-                                } else {
-                                    event.calendarDisplayName
+                                val detail = event.location.ifBlank {
+                                    event.description
                                 }
                                 Text(
                                     text = detail,
@@ -599,6 +600,7 @@ private fun WearEventDetailScreen(
                     }
                 }
 
+                val calendarColor = Color(event.calendarColorInt)
                 item(key = "detail_time") {
                     val dateLabel = remember(event, zoneId) {
                         CalendarFilterEngine.eventStartLocalDate(event, zoneId)
@@ -622,36 +624,9 @@ private fun WearEventDetailScreen(
                                 imageVector = Icons.Default.Schedule,
                                 contentDescription = null,
                                 modifier = Modifier.size(ButtonDefaults.IconSize),
+                                tint = calendarColor,
                             )
                             Text("$dateLabel\n$timeLabel", style = MaterialTheme.typography.bodyMedium)
-                        }
-                    }
-                }
-
-                item(key = "detail_calendar") {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .transformedHeight(this, transformationSpec)
-                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
-                        transformation = SurfaceTransformation(transformationSpec),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(event.calendarColorInt)),
-                            )
-                            Icon(
-                                imageVector = Icons.Default.CalendarMonth,
-                                contentDescription = null,
-                                modifier = Modifier.size(ButtonDefaults.IconSize),
-                            )
-                            Text(event.calendarDisplayName, style = MaterialTheme.typography.bodyMedium)
                         }
                     }
                 }
@@ -673,6 +648,7 @@ private fun WearEventDetailScreen(
                                     imageVector = Icons.Default.LocationOn,
                                     contentDescription = null,
                                     modifier = Modifier.size(ButtonDefaults.IconSize),
+                                    tint = calendarColor,
                                 )
                                 Text(event.location, style = MaterialTheme.typography.bodySmall)
                             }
@@ -690,6 +666,32 @@ private fun WearEventDetailScreen(
                             transformation = SurfaceTransformation(transformationSpec),
                         ) {
                             Text(event.description, style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+
+                item(key = "detail_calendar") {
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding),
+                        transformation = SurfaceTransformation(transformationSpec),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.CalendarMonth,
+                                contentDescription = null,
+                                modifier = Modifier.size(ButtonDefaults.IconSize),
+                                tint = calendarColor,
+                            )
+                            Text(event.calendarDisplayName,
+                                color = calendarColor,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
                         }
                     }
                 }
